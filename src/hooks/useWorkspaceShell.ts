@@ -35,16 +35,11 @@ export function useWorkspaceShell() {
   // Service Peek slide-over drawer state
   const [peekServiceId, setPeekServiceId] = useState<GoogleServiceId | null>(null);
 
-  // Manager Home prompt staging state (ready to plug into Gemini High-Thinking Chat in Prompt 3)
+  // Manager Home prompt state synced with live Gemini chat
   const [sessionNumber, setSessionNumber] = useState<number>(1);
   const [promptDraft, setPromptDraft] = useState<string>('');
-  const [selectedPromptServices, setSelectedPromptServices] = useState<GoogleServiceId[]>([
-    'maps',
-    'calendar',
-    'gmail',
-  ]);
+  const [selectedPromptServices, setSelectedPromptServices] = useState<GoogleServiceId[]>([]);
   const [highThinkingEnabled, setHighThinkingEnabled] = useState<boolean>(true);
-  const [voicePreviewActive, setVoicePreviewActive] = useState<boolean>(false);
   const [stagedSubmissionNotice, setStagedSubmissionNotice] = useState<string | null>(null);
   const [promptFocusSignal, setPromptFocusSignal] = useState<number>(0);
 
@@ -57,8 +52,9 @@ export function useWorkspaceShell() {
       id: 'init-workspace',
       timestamp: 'Ready',
       category: 'session',
-      title: 'Connected Services Hub Ready',
-      detail: '13 Google services and 2 Live Grounding sources registered in Google Services Manager.',
+      title: 'Google Services Manager Ready',
+      detail:
+        'Live Gemini Manager chat, High Thinking mode, image analysis, and 13 Google services are active.',
       serviceIds: ['gmail', 'calendar', 'meet', 'drive', 'docs', 'maps'],
     },
   ]);
@@ -120,12 +116,12 @@ export function useWorkspaceShell() {
       setPromptFocusSignal((n) => n + 1);
       if (service) {
         setStagedSubmissionNotice(
-          `${service.name} pre-selected in Manager Home. Type your request below to coordinate with ${service.name}.`
+          `Pinned @${service.shortName} in Manager Home — ask your question below.`
         );
         appendActivity({
           category: 'navigation',
           title: `Focused ${service.name} in Manager Home`,
-          detail: `Pre-selected ${service.name} context from the Service Peek drawer.`,
+          detail: `Pinned @${service.shortName} focus tag from the Service Peek drawer.`,
           serviceIds: [serviceId],
         });
       }
@@ -136,15 +132,16 @@ export function useWorkspaceShell() {
   const startNewSession = useCallback(() => {
     setSessionNumber((prev) => prev + 1);
     setPromptDraft('');
+    setSelectedPromptServices([]);
     setStagedSubmissionNotice(null);
-    setVoicePreviewActive(false);
     setPeekServiceId(null);
     setActiveView('home');
     setIsMobileDrawerOpen(false);
+    setPromptFocusSignal((n) => n + 1);
     appendActivity({
       category: 'session',
       title: 'Started New Manager Session',
-      detail: 'Cleared active prompt draft and reset workspace focus to Manager Home.',
+      detail: 'Reset conversation thread and cleared active focus tags in Manager Home.',
     });
   }, [appendActivity]);
 
@@ -158,24 +155,6 @@ export function useWorkspaceShell() {
     setStagedSubmissionNotice(null);
     setActiveView('home');
   }, []);
-
-  const stagePromptPreview = useCallback(() => {
-    const trimmed = promptDraft.trim();
-    if (!trimmed) {
-      return;
-    }
-    setStagedSubmissionNotice(
-      `Prompt staged for Session #${sessionNumber} (${
-        highThinkingEnabled ? 'High Thinking on' : 'Standard mode'
-      }). Live Gemini execution connects in Prompt 3.`
-    );
-    appendActivity({
-      category: 'session',
-      title: 'Prompt Staged in Manager Home',
-      detail: trimmed.length > 96 ? `${trimmed.slice(0, 93)}...` : trimmed,
-      serviceIds: selectedPromptServices,
-    });
-  }, [appendActivity, highThinkingEnabled, promptDraft, selectedPromptServices, sessionNumber]);
 
   const toggleRoutine = useCallback((routineId: string) => {
     setRoutines((prev) =>
@@ -195,7 +174,6 @@ export function useWorkspaceShell() {
     promptDraft,
     selectedPromptServices,
     highThinkingEnabled,
-    voicePreviewActive,
     stagedSubmissionNotice,
     promptFocusSignal,
     routines,
@@ -205,8 +183,8 @@ export function useWorkspaceShell() {
     setIsAccountMenuOpen,
     setIsSettingsOpen,
     setPromptDraft,
+    setSelectedPromptServices,
     setHighThinkingEnabled,
-    setVoicePreviewActive,
     setStagedSubmissionNotice,
     toggleRailCollapsed,
     navigateTo,
@@ -216,7 +194,6 @@ export function useWorkspaceShell() {
     startNewSession,
     togglePromptServiceChip,
     applyStarterPrompt,
-    stagePromptPreview,
     toggleRoutine,
     appendActivity,
   };

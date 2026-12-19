@@ -302,6 +302,60 @@
   animation: skeleton-shimmer 1.5s ease-in-out infinite;
 }
 
+@keyframes gemini-orbit-pulse {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.08) rotate(12deg);
+  }
+}
+
+@keyframes thinking-wave {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.animate-gemini-orbit {
+  animation: gemini-orbit-pulse 2s ease-in-out infinite;
+}
+
+.animate-thinking-pulse {
+  animation: soft-pulse-ring 1.6s ease-in-out infinite;
+}
+
+.thinking-shimmer-text {
+  background: linear-gradient(
+    90deg,
+    var(--text-secondary) 0%,
+    var(--google-blue) 45%,
+    var(--gemini-mid) 65%,
+    var(--text-secondary) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: thinking-wave 2.2s linear infinite;
+}
+
+.thinking-wave-bar {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    #4285F4 25%,
+    #9B72CB 50%,
+    #D96570 75%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: thinking-wave 1.8s linear infinite;
+}
+
 /* Custom subtle scrollbars */
 .workspace-scroll::-webkit-scrollbar {
   width: 6px;
@@ -324,6 +378,10 @@
   .animate-soft-pulse,
   .animate-drawer-right,
   .animate-card-enter,
+  .animate-gemini-orbit,
+  .animate-thinking-pulse,
+  .thinking-shimmer-text,
+  .thinking-wave-bar,
   .skeleton-shimmer,
   .gemini-text-gradient,
   .gemini-focus-ring::before {

@@ -3,9 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useCallback, useState } from 'react';
 import { ServicesProvider, useServices } from './context/ServicesContext';
+import { useManagerChat } from './hooks/useManagerChat';
 import { useTheme } from './hooks/useTheme';
 import { useWorkspaceShell } from './hooks/useWorkspaceShell';
+import type { ChatImageAttachment } from './types/chat';
+import type { StarterPromptCard } from './types/workspace';
+import {
+  CLIENT_MAX_IMAGES,
+  readFileAsImageAttachment,
+} from './utils/chatStreamParser';
 import { TopAppBar } from './components/shell/TopAppBar';
 import { NavigationRail } from './components/shell/NavigationRail';
 import { SettingsDialog } from './components/shell/SettingsDialog';
@@ -23,11 +31,119 @@ function WorkspaceShellContent({
   const { theme, setTheme, toggleTheme } = useTheme();
   const { activeCount, totalCount } = useServices();
 
-  const handleCommandAsPrompt = (text: string) => {
-    shell.setPromptDraft(text);
+  const [attachments, setAttachments] = useState<ChatImageAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+
+  const handleChatActivity = useCallback(
+    (title: string, detail: string, serviceIds?: StarterPromptCard['serviceIds']) => {
+      shell.appendActivity({
+        category: 'session',
+        title,
+        detail,
+        serviceIds,
+      });
+    },
+    [shell.appendActivity]
+  );
+
+  const chat = useManagerChat({
+    highThinkingEnabled: shell.highThinkingEnabled,
+    onChatActivity: handleChatActivity,
+  });
+
+  const handleAddImageFiles = useCallback(
+    async (files: File[]) => {
+      setAttachmentError(null);
+      const remainingSlots = CLIENT_MAX_IMAGES - attachments.length;
+      if (remainingSlots <= 0) {
+        setAttachmentError(`You can attach up to ${CLIENT_MAX_IMAGES} images per message.`);
+        return;
+      }
+
+      const filesToProcess = files.slice(0, remainingSlots);
+      const added: ChatImageAttachment[] = [];
+      let firstError: string | null = null;
+
+      for (const file of filesToProcess) {
+        try {
+          const parsed = await readFileAsImageAttachment(file);
+          added.push(parsed);
+        } catch (err) {
+          if (!firstError) {
+            firstError = err instanceof Error ? err.message : 'Could not attach image.';
+          }
+        }
+      }
+
+      if (files.length > remainingSlots && !firstError) {
+        firstError = `Attached the first ${remainingSlots} image${
+          remainingSlots > 1 ? 's' : ''
+        } (maximum ${CLIENT_MAX_IMAGES} per message).`;
+      }
+
+      if (added.length > 0) {
+        setAttachments((prev) => [...prev, ...added].slice(0, CLIENT_MAX_IMAGES));
+      }
+      if (firstError) {
+        setAttachmentError(firstError);
+      }
+    },
+    [attachments.length]
+  );
+
+  const handleRemoveAttachment = useCallback((attachmentId: string) => {
+    setAttachments((prev) => prev.filter((item) => item.id !== attachmentId));
+    setAttachmentError(null);
+  }, []);
+
+  const handleSendPrompt = useCallback(() => {
+    const trimmed = shell.promptDraft.trim();
+    if (!trimmed && attachments.length === 0) return;
+
+    const currentAttachments = attachments;
+    const currentFocused = shell.selectedPromptServices;
+
+    shell.setPromptDraft('');
     shell.setStagedSubmissionNotice(null);
-    shell.navigateTo('home');
-  };
+    setAttachments([]);
+    setAttachmentError(null);
+
+    void chat.sendMessage(trimmed, currentAttachments, currentFocused);
+  }, [attachments, chat, shell]);
+
+  const handleSendStarter = useCallback(
+    (starter: StarterPromptCard) => {
+      shell.setPromptDraft('');
+      shell.setStagedSubmissionNotice(null);
+      shell.setSelectedPromptServices(starter.serviceIds);
+      shell.navigateTo('home');
+      setAttachments([]);
+      setAttachmentError(null);
+      void chat.sendMessage(starter.promptText, [], starter.serviceIds);
+    },
+    [chat, shell]
+  );
+
+  const handleNewSession = useCallback(() => {
+    chat.resetChat();
+    setAttachments([]);
+    setAttachmentError(null);
+    shell.startNewSession();
+  }, [chat, shell]);
+
+  const handleCommandAsPrompt = useCallback(
+    (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      shell.setPromptDraft('');
+      shell.setStagedSubmissionNotice(null);
+      shell.navigateTo('home');
+      setAttachments([]);
+      setAttachmentError(null);
+      void chat.sendMessage(trimmed, [], shell.selectedPromptServices);
+    },
+    [chat, shell]
+  );
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)] transition-colors duration-200">
@@ -44,7 +160,7 @@ function WorkspaceShellContent({
         onSetAccountMenuOpen={shell.setIsAccountMenuOpen}
         onNavigate={shell.navigateTo}
         onInspectService={shell.openServicePeek}
-        onNewSession={shell.startNewSession}
+        onNewSession={handleNewSession}
         onOpenSettings={() => shell.setIsSettingsOpen(true)}
         onSubmitCommandAsPrompt={handleCommandAsPrompt}
       />
@@ -58,7 +174,7 @@ function WorkspaceShellContent({
           connectedCount={activeCount}
           totalCount={totalCount}
           onNavigate={shell.navigateTo}
-          onNewSession={shell.startNewSession}
+          onNewSession={handleNewSession}
           onOpenSettings={() => shell.setIsSettingsOpen(true)}
           onCloseMobile={() => shell.setIsMobileDrawerOpen(false)}
         />
@@ -69,18 +185,25 @@ function WorkspaceShellContent({
         >
           {shell.activeView === 'home' && (
             <ManagerHomeView
+              messages={chat.messages}
+              isStreaming={chat.isStreaming}
               promptDraft={shell.promptDraft}
               onPromptDraftChange={shell.setPromptDraft}
               selectedPromptServices={shell.selectedPromptServices}
               onTogglePromptServiceChip={shell.togglePromptServiceChip}
               highThinkingEnabled={shell.highThinkingEnabled}
               onToggleHighThinking={() => shell.setHighThinkingEnabled((prev) => !prev)}
-              voicePreviewActive={shell.voicePreviewActive}
-              onToggleVoicePreview={() => shell.setVoicePreviewActive((prev) => !prev)}
-              stagedSubmissionNotice={shell.stagedSubmissionNotice}
+              attachments={attachments}
+              onAddImageFiles={(files) => void handleAddImageFiles(files)}
+              onRemoveAttachment={handleRemoveAttachment}
+              attachmentError={attachmentError}
+              onDismissAttachmentError={() => setAttachmentError(null)}
+              statusNotice={shell.stagedSubmissionNotice}
               onDismissNotice={() => shell.setStagedSubmissionNotice(null)}
-              onSubmitPromptPreview={shell.stagePromptPreview}
-              onApplyStarter={shell.applyStarterPrompt}
+              onSendMessage={handleSendPrompt}
+              onStopStreaming={chat.stopStreaming}
+              onRegenerateMessage={(id) => void chat.regenerateMessage(id)}
+              onSendStarter={handleSendStarter}
               promptFocusSignal={shell.promptFocusSignal}
             />
           )}
