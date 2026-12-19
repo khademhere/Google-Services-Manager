@@ -1,11 +1,21 @@
 import React from 'react';
 import type { ChatMessage, ManagerActionCard } from '../../types/chat';
+import type { GoogleServiceId } from '../../types/workspace';
+import type { PendingConfirmationRequest } from './ActionConfirmationModal';
 import { ChatMessageItem } from './ChatMessageItem';
 
 interface ChatThreadProps {
   messages: ChatMessage[];
   isStreaming: boolean;
   onRegenerate: (messageId: string) => void;
+  onRequestConfirmation?: (req: PendingConfirmationRequest) => void;
+  onRecordActivity?: (entry: {
+    serviceId: GoogleServiceId;
+    actionLabel: string;
+    status: 'completed' | 'draft' | 'paused' | 'error';
+    detail: string;
+    url?: string;
+  }) => void;
   renderActionCard?: (card: ManagerActionCard) => React.ReactNode;
 }
 
@@ -13,6 +23,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
   messages,
   isStreaming,
   onRegenerate,
+  onRequestConfirmation,
+  onRecordActivity,
   renderActionCard,
 }) => {
   // Find latest assistant message index so Regenerate stays attached cleanly to the newest reply
@@ -37,6 +49,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
           isLatestAssistant={index === latestAssistantIndex}
           isAnyStreaming={isStreaming}
           onRegenerate={onRegenerate}
+          onRequestConfirmation={onRequestConfirmation}
+          onRecordActivity={onRecordActivity}
           renderActionCard={renderActionCard}
         />
       ))}

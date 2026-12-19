@@ -13,20 +13,75 @@ export interface ChatImageAttachment {
   sizeBytes: number;
 }
 
-/**
- * Extensible action card contract placed below Manager replies.
- * Prompt 4 plugs live interactive Google service cards (Maps previews, Meet links,
- * Calendar events, Gmail drafts, Drive/Docs/Sheets actions) directly into this slot
- * without refactoring the conversation thread.
- */
+export type OrchestrationStepStatus = 'running' | 'completed' | 'paused' | 'error';
+
+export interface OrchestrationStep {
+  id: string;
+  serviceId: GoogleServiceId | 'search';
+  label: string;
+  completedLabel?: string;
+  status: OrchestrationStepStatus;
+  detail?: string;
+}
+
+export interface GroundingCitation {
+  id: string;
+  title: string;
+  url: string;
+  sourceType: 'search' | 'maps';
+  snippet?: string;
+}
+
+export interface PausedServiceNotice {
+  serviceId: GoogleServiceId;
+  serviceName: string;
+  reason: string;
+}
+
 export type ManagerActionCardType =
-  | 'maps_preview'
-  | 'meet_link'
+  | 'maps_place'
   | 'calendar_event'
+  | 'meet_link'
   | 'gmail_draft'
-  | 'drive_item'
+  | 'chat_message'
+  | 'contact_card'
+  | 'workspace_file'
+  | 'keep_note'
   | 'tasks_checklist'
   | 'generic';
+
+export type ManagerActionCardStatus =
+  | 'done'
+  | 'draft_ready'
+  | 'found'
+  | 'pending'
+  | 'error';
+
+export interface MapsPlaceItem {
+  name: string;
+  address?: string;
+  rating?: string;
+  distanceOrEta?: string;
+  mapUrl?: string;
+  reviewSnippet?: string;
+}
+
+export interface ContactPreviewItem {
+  name: string;
+  email?: string;
+  phone?: string;
+  organization?: string;
+  role?: string;
+}
+
+export interface ChecklistTaskItem {
+  id: string;
+  title: string;
+  due?: string;
+  completed: boolean;
+  taskListId?: string;
+  googleTaskId?: string;
+}
 
 export interface ManagerActionCard {
   id: string;
@@ -34,8 +89,26 @@ export interface ManagerActionCard {
   serviceId: GoogleServiceId;
   title: string;
   subtitle?: string;
-  status?: 'proposed' | 'ready' | 'completed' | 'error';
-  payload?: Record<string, unknown>;
+  status: ManagerActionCardStatus;
+  deepLinkUrl: string;
+  deepLinkLabel: string;
+  requiresConfirmation?: boolean;
+  resultMessage?: string;
+  payload: Record<string, unknown>;
+}
+
+/**
+ * Structured activity history record emitted for every executed/staged Manager action.
+ * Exported cleanly so Prompt 6's Activity Log & Routines views can consume it directly.
+ */
+export interface ActivityHistoryEntry {
+  id: string;
+  timestamp: string;
+  serviceId: GoogleServiceId | 'search';
+  actionLabel: string;
+  status: 'completed' | 'draft' | 'paused' | 'error';
+  detail: string;
+  url?: string;
 }
 
 export interface ChatMessage {
@@ -62,13 +135,33 @@ export interface ChatMessage {
     code: string;
     message: string;
   };
-  /** Extensible slot for Prompt 4 interactive Google service action cards */
+  /** Live multi-service orchestration steps shown in the progress strip */
+  orchestrationSteps?: OrchestrationStep[];
+  /** Paused services flagged by the Manager for one-click re-enable */
+  pausedServices?: PausedServiceNotice[];
+  /** Google Search & Google Maps source citation links */
+  citations?: GroundingCitation[];
+  /** Subtle non-blocking notice when live Search/Maps grounding is rate-limited */
+  groundingNotice?: string;
+  /** Unified interactive Google service action cards */
   actionCards?: ManagerActionCard[];
 }
 
 export type ChatStreamEvent =
   | { type: 'thinking_start' }
   | { type: 'thought_delta'; text: string }
+  | { type: 'tool_start'; step: OrchestrationStep }
+  | {
+      type: 'tool_done';
+      stepId: string;
+      status: OrchestrationStepStatus;
+      detail?: string;
+    }
+  | { type: 'action_card'; card: ManagerActionCard }
+  | { type: 'paused_service'; notice: PausedServiceNotice }
+  | { type: 'citations'; citations: GroundingCitation[] }
+  | { type: 'grounding_notice'; message: string }
+  | { type: 'services_touched'; serviceIds: GoogleServiceId[] }
   | { type: 'text_delta'; text: string }
   | { type: 'done'; thinkingMode: ThinkingMode; hasThoughtSummary: boolean }
   | { type: 'error'; code: string; message: string };

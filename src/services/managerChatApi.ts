@@ -13,6 +13,7 @@ export interface ManagerChatRequestPayload {
   highThinking: boolean;
   resetSession?: boolean;
   history: Array<{ role: 'user' | 'assistant'; text: string }>;
+  accessToken?: string | null;
 }
 
 export async function streamManagerChat(
@@ -20,12 +21,17 @@ export async function streamManagerChat(
   onEvent: (event: ChatStreamEvent) => void,
   signal?: AbortSignal
 ): Promise<void> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'text/event-stream',
+  };
+  if (payload.accessToken) {
+    headers.Authorization = `Bearer ${payload.accessToken}`;
+  }
+
   const response = await fetch('/api/manager/chat', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-    },
+    headers,
     body: JSON.stringify({
       sessionId: payload.sessionId,
       message: payload.message,
@@ -46,6 +52,14 @@ export async function streamManagerChat(
   });
 
   if (!response.ok) {
+    if (response.status === 429) {
+      onEvent({
+        type: 'error',
+        code: 'RATE_LIMITED',
+        message: 'Paused briefly due to rate limit — click to retry.',
+      });
+      return;
+    }
     let errorMessage = `Request failed (${response.status}).`;
     let errorCode = 'REQUEST_FAILED';
     try {

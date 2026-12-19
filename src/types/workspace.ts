@@ -59,7 +59,15 @@ export interface ServicePeekItem {
 }
 
 export interface ServiceLiveSummary {
-  status: 'idle' | 'loading' | 'loaded' | 'empty' | 'error' | 'enterprise_notice' | 'grounding_ready';
+  status:
+    | 'idle'
+    | 'loading'
+    | 'loaded'
+    | 'empty'
+    | 'error'
+    | 'rate_limited'
+    | 'enterprise_notice'
+    | 'grounding_ready';
   summaryLine: string;
   itemCount?: number;
   items: ServicePeekItem[];
@@ -67,6 +75,7 @@ export interface ServiceLiveSummary {
   helpUrl?: string;
   helpLabel?: string;
   lastSyncedAt?: string;
+  fetchedAt?: number;
 }
 
 export interface NavigationViewMeta {

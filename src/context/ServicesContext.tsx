@@ -14,7 +14,8 @@ import {
   initAuth,
   logout,
 } from '../services/googleAuth';
-import { fetchServiceLiveSummary } from '../services/workspaceApi';
+import { fetchServiceLiveSummary, type FetchSummaryResult } from '../services/workspaceApi';
+import { RequestDeduplicator, shouldSkipSummaryFetch } from '../utils/summaryCache';
 import {
   computeServiceStatus,
   countEnabledServices,
@@ -92,8 +93,14 @@ export interface ServicesContextValue {
   setAllServicesEnabled: (enabled: boolean) => void;
   isServiceEnabled: (serviceId: GoogleServiceId) => boolean;
   getServiceStatus: (serviceId: GoogleServiceId) => ServiceConnectionStatus;
-  refreshServiceSummary: (serviceId: GoogleServiceId) => Promise<void>;
-  refreshAllSummaries: (tokenOverride?: string | null) => Promise<void>;
+  refreshServiceSummary: (
+    serviceId: GoogleServiceId,
+    options?: { force?: boolean }
+  ) => Promise<void>;
+  refreshAllSummaries: (options?: {
+    force?: boolean;
+    tokenOverride?: string | null;
+  }) => Promise<void>;
 }
 
 const ServicesContext = createContext<ServicesContextValue | null>(null);
@@ -122,6 +129,13 @@ export const ServicesProvider: React.FC<{
   const activityCallbackRef = useRef(onServiceActivity);
   activityCallbackRef.current = onServiceActivity;
 
+  const summariesRef = useRef(summaries);
+  summariesRef.current = summaries;
+
+  const deduplicatorRef = useRef(
+    new RequestDeduplicator<GoogleServiceId, FetchSummaryResult>()
+  );
+
   const isWorkspaceConnected = Boolean(user && accessToken);
 
   // Persist user's per-service toggles (never access tokens)
@@ -143,8 +157,12 @@ export const ServicesProvider: React.FC<{
   }, []);
 
   const refreshServiceSummary = useCallback(
-    async (serviceId: GoogleServiceId, tokenOverride?: string | null) => {
-      const token = tokenOverride !== undefined ? tokenOverride : accessToken;
+    async (
+      serviceId: GoogleServiceId,
+      options?: { force?: boolean; tokenOverride?: string | null }
+    ) => {
+      const token =
+        options?.tokenOverride !== undefined ? options.tokenOverride : accessToken;
       const service = GOOGLE_SERVICES.find((s) => s.id === serviceId);
       if (!service) return;
 
@@ -160,16 +178,31 @@ export const ServicesProvider: React.FC<{
         return;
       }
 
-      setSummaries((prev) => ({
-        ...prev,
-        [serviceId]: {
-          ...prev[serviceId],
-          status: 'loading',
-        },
-      }));
+      // Skip if already loading, rate-limited (without explicit user click), or cached within 60s
+      if (
+        shouldSkipSummaryFetch(summariesRef.current[serviceId], {
+          force: options?.force,
+        })
+      ) {
+        return;
+      }
+
+      // Deduplicate concurrent in-flight requests for the same service
+      const alreadyInFlight = deduplicatorRef.current.has(serviceId);
+      if (!alreadyInFlight) {
+        setSummaries((prev) => ({
+          ...prev,
+          [serviceId]: {
+            ...prev[serviceId],
+            status: 'loading',
+          },
+        }));
+      }
 
       try {
-        const result = await fetchServiceLiveSummary(serviceId, token);
+        const result = await deduplicatorRef.current.run(serviceId, () =>
+          fetchServiceLiveSummary(serviceId, token)
+        );
         if (result.unauthorized) {
           handleUnauthorized();
         }
@@ -193,8 +226,9 @@ export const ServicesProvider: React.FC<{
   );
 
   const refreshAllSummaries = useCallback(
-    async (tokenOverride?: string | null) => {
-      const token = tokenOverride !== undefined ? tokenOverride : accessToken;
+    async (options?: { force?: boolean; tokenOverride?: string | null }) => {
+      const token =
+        options?.tokenOverride !== undefined ? options.tokenOverride : accessToken;
       if (!token) {
         setSummaries(createInitialSummaries());
         return;
@@ -203,39 +237,60 @@ export const ServicesProvider: React.FC<{
       setIsRefreshingAll(true);
       const oauthServices = GOOGLE_SERVICES.filter((s) => s.requiresWorkspaceOAuth);
 
-      setSummaries((prev) => {
-        const next = { ...prev };
-        for (const svc of oauthServices) {
-          next[svc.id] = { ...next[svc.id], status: 'loading' };
-        }
-        return next;
-      });
-
       let sawUnauthorized = false;
-      await Promise.all(
-        oauthServices.map(async (svc) => {
-          try {
-            const result = await fetchServiceLiveSummary(svc.id, token);
-            if (result.unauthorized) {
-              sawUnauthorized = true;
+      let hitRateLimit = false;
+
+      // Process manually requested refresh in small sequential batches of 2 and abort immediately on 429 or 401
+      const BATCH_SIZE = 2;
+      for (let i = 0; i < oauthServices.length; i += BATCH_SIZE) {
+        if (hitRateLimit || sawUnauthorized) break;
+        const batch = oauthServices.slice(i, i + BATCH_SIZE);
+
+        await Promise.all(
+          batch.map(async (svc) => {
+            if (
+              shouldSkipSummaryFetch(summariesRef.current[svc.id], {
+                force: options?.force,
+              })
+            ) {
+              return;
             }
-            setSummaries((prev) => ({
-              ...prev,
-              [svc.id]: result.summary,
-            }));
-          } catch (err: any) {
-            setSummaries((prev) => ({
-              ...prev,
-              [svc.id]: {
-                status: 'error',
-                summaryLine: `Unable to load ${svc.name}.`,
-                errorMessage: err?.message || 'Network error while fetching summary.',
-                items: [],
-              },
-            }));
-          }
-        })
-      );
+
+            if (!deduplicatorRef.current.has(svc.id)) {
+              setSummaries((prev) => ({
+                ...prev,
+                [svc.id]: { ...prev[svc.id], status: 'loading' },
+              }));
+            }
+
+            try {
+              const result = await deduplicatorRef.current.run(svc.id, () =>
+                fetchServiceLiveSummary(svc.id, token)
+              );
+              if (result.unauthorized) {
+                sawUnauthorized = true;
+              }
+              if (result.rateLimited) {
+                hitRateLimit = true;
+              }
+              setSummaries((prev) => ({
+                ...prev,
+                [svc.id]: result.summary,
+              }));
+            } catch (err: any) {
+              setSummaries((prev) => ({
+                ...prev,
+                [svc.id]: {
+                  status: 'error',
+                  summaryLine: `Unable to load ${svc.name}.`,
+                  errorMessage: err?.message || 'Network error while fetching summary.',
+                  items: [],
+                },
+              }));
+            }
+          })
+        );
+      }
 
       if (sawUnauthorized) {
         handleUnauthorized();
@@ -273,9 +328,8 @@ export const ServicesProvider: React.FC<{
         setAccessToken(result.accessToken);
         activityCallbackRef.current?.(
           'Connected Google Workspace',
-          `Signed in as ${result.user.email || result.user.displayName || 'Google Account'} and synced enabled services.`
+          `Signed in as ${result.user.email || result.user.displayName || 'Google Account'}. Services load live data on demand.`
         );
-        void refreshAllSummaries(result.accessToken);
         return true;
       }
       return false;
@@ -294,12 +348,13 @@ export const ServicesProvider: React.FC<{
     } finally {
       setIsSigningIn(false);
     }
-  }, [refreshAllSummaries]);
+  }, []);
 
   const signOutWorkspace = useCallback(async () => {
     try {
       await logout();
     } finally {
+      deduplicatorRef.current.clear();
       setUser(null);
       setAccessToken(null);
       setAuthNotice(null);
@@ -385,7 +440,7 @@ export const ServicesProvider: React.FC<{
       setAllServicesEnabled,
       isServiceEnabled,
       getServiceStatus,
-      refreshServiceSummary: (id) => refreshServiceSummary(id),
+      refreshServiceSummary,
       refreshAllSummaries,
     }),
     [

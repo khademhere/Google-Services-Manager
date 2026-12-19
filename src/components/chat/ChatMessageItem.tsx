@@ -3,13 +3,20 @@ import {
   AlertCircle,
   Check,
   Copy,
+  Info,
   RefreshCw,
   StopCircle,
 } from 'lucide-react';
 import { GOOGLE_SERVICES } from '../../data/googleServices';
 import type { ChatMessage, ManagerActionCard } from '../../types/chat';
+import type { GoogleServiceId } from '../../types/workspace';
 import { GeminiSparkleIcon, GoogleServiceIcon } from '../icons/GoogleServiceIcons';
+import { ActionCardRenderer } from './ActionCardRenderer';
+import type { PendingConfirmationRequest } from './ActionConfirmationModal';
+import { GroundingCitationsBar } from './GroundingCitationsBar';
 import { MarkdownContent } from './MarkdownContent';
+import { OrchestrationProgressStrip } from './OrchestrationProgressStrip';
+import { PausedServiceChips } from './PausedServiceChips';
 import { ThinkingProcessCard } from './ThinkingProcessCard';
 
 interface ChatMessageItemProps {
@@ -17,7 +24,14 @@ interface ChatMessageItemProps {
   isLatestAssistant?: boolean;
   isAnyStreaming?: boolean;
   onRegenerate?: (messageId: string) => void;
-  /** Extensible renderer for Prompt 4 interactive Google service cards */
+  onRequestConfirmation?: (req: PendingConfirmationRequest) => void;
+  onRecordActivity?: (entry: {
+    serviceId: GoogleServiceId;
+    actionLabel: string;
+    status: 'completed' | 'draft' | 'paused' | 'error';
+    detail: string;
+    url?: string;
+  }) => void;
   renderActionCard?: (card: ManagerActionCard) => React.ReactNode;
 }
 
@@ -26,6 +40,8 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
   isLatestAssistant = false,
   isAnyStreaming = false,
   onRegenerate,
+  onRequestConfirmation,
+  onRecordActivity,
   renderActionCard,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -51,7 +67,6 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
         aria-label="Your message"
         className="animate-view-enter flex flex-col items-end gap-2"
       >
-        {/* Attached Image Thumbnails */}
         {message.attachments && message.attachments.length > 0 && (
           <div className="flex max-w-[85%] flex-wrap justify-end gap-2 sm:max-w-[72%]">
             {message.attachments.map((img) => (
@@ -69,7 +84,6 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
           </div>
         )}
 
-        {/* User Message Material 3 Tonal Pill */}
         <div className="max-w-[88%] rounded-[24px] rounded-tr-[6px] bg-[var(--surface-tonal)] px-4 py-3 text-[15px] leading-relaxed text-[var(--text-primary)] sm:max-w-[78%] sm:px-5">
           {taggedServices.length > 0 && (
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
@@ -100,10 +114,11 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
     );
   }
 
-  // Manager (Assistant) Reply — Gemini borderless layout
+  const hasSteps = Boolean(message.orchestrationSteps && message.orchestrationSteps.length > 0);
   const showTypingSkeleton =
     Boolean(message.isStreaming) &&
     !message.isThinking &&
+    !hasSteps &&
     !message.content &&
     !message.error;
 
@@ -135,7 +150,13 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
           isThinking={message.isThinking}
         />
 
-        {/* Waiting shimmer before first text token arrives (Fast mode) */}
+        {/* Live Multi-Service Orchestration Progress Strip */}
+        <OrchestrationProgressStrip
+          steps={message.orchestrationSteps}
+          isStreaming={message.isStreaming}
+        />
+
+        {/* Waiting shimmer before first text token arrives (Fast mode without tool steps yet) */}
         {showTypingSkeleton && (
           <div className="space-y-2.5 py-1.5" aria-label="Generating response">
             <div className="skeleton-shimmer h-3.5 w-3/4 rounded-full" />
@@ -146,6 +167,36 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
         {/* Rich Markdown Streamed Response */}
         {message.content && <MarkdownContent content={message.content} />}
 
+        {/* Paused Services One-Click Re-Enable Pills */}
+        <PausedServiceChips
+          notices={message.pausedServices}
+          onEnabledService={(serviceId, serviceName) => {
+            onRecordActivity?.({
+              serviceId,
+              actionLabel: `Enabled ${serviceName}`,
+              status: 'completed',
+              detail: `Re-enabled ${serviceName} directly from Manager chat response.`,
+            });
+          }}
+        />
+
+        {/* Google Search & Maps Grounding Source Citations */}
+        <GroundingCitationsBar citations={message.citations} />
+
+        {/* Subtle Non-Blocking Grounding Fallback Pill Note */}
+        {message.groundingNotice && (
+          <div
+            role="status"
+            className="mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-tonal)]/90 px-3 py-1 text-[11px] font-medium text-[var(--text-secondary)]"
+          >
+            <Info
+              className="h-3.5 w-3.5 shrink-0 text-[var(--google-blue)]"
+              aria-hidden="true"
+            />
+            <span className="truncate">{message.groundingNotice}</span>
+          </div>
+        )}
+
         {/* Stopped Notice */}
         {message.wasStopped && !message.isStreaming && (
           <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
@@ -154,59 +205,67 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
           </p>
         )}
 
-        {/* Inline Error State (Never masks API errors) */}
-        {message.error && (
-          <div
-            role="alert"
-            className="mt-2 flex flex-col gap-2.5 rounded-2xl border border-[#EA4335]/30 bg-[#FCE8E6]/65 px-4 py-3 text-xs text-[#A50E0E] dark:bg-[#EA4335]/15 dark:text-[#F2B8B5]"
-          >
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <p className="leading-relaxed">{message.error.message}</p>
-            </div>
-            {onRegenerate && !isAnyStreaming && (
-              <div>
+        {/* Inline Error / Rate-Limit State */}
+        {message.error &&
+          (message.error.code === 'RATE_LIMITED' ? (
+            <div
+              role="status"
+              className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-2xl border border-[#FBBC04]/35 bg-[#FEF7E0]/75 px-3.5 py-2.5 text-xs text-[#7A4400] dark:bg-[#FBBC04]/12 dark:text-[#FDD663]"
+            >
+              <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Paused briefly due to rate limit — click to retry</span>
+              {onRegenerate && !isAnyStreaming && (
                 <button
                   type="button"
                   onClick={() => onRegenerate(message.id)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-current/25 bg-white/70 px-3 py-1 text-xs font-medium transition-colors hover:bg-white dark:bg-black/20 dark:hover:bg-black/35"
+                  className="inline-flex items-center gap-1 rounded-full border border-current/25 bg-white/75 px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-white dark:bg-black/20 dark:hover:bg-black/35"
                 >
                   <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                  <span>Try again</span>
+                  <span>Retry</span>
                 </button>
+              )}
+            </div>
+          ) : (
+            <div
+              role="alert"
+              className="mt-2 flex flex-col gap-2.5 rounded-2xl border border-[#EA4335]/30 bg-[#FCE8E6]/65 px-4 py-3 text-xs text-[#A50E0E] dark:bg-[#EA4335]/15 dark:text-[#F2B8B5]"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <p className="leading-relaxed">{message.error.message}</p>
               </div>
-            )}
-          </div>
-        )}
+              {onRegenerate && !isAnyStreaming && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => onRegenerate(message.id)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-current/25 bg-white/70 px-3 py-1 text-xs font-medium transition-colors hover:bg-white dark:bg-black/20 dark:hover:bg-black/35"
+                  >
+                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    <span>Try again</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
 
-        {/* Extensible Action Cards Slot (Ready for Prompt 4 Interactive Google Service Cards) */}
+        {/* Unified Interactive Google Service Action Cards Grid */}
         {hasActionCards && (
           <div
             data-slot="manager-action-cards"
             className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
           >
-            {message.actionCards!.map((card) =>
+            {message.actionCards!.map((card, index) =>
               renderActionCard ? (
                 <React.Fragment key={card.id}>{renderActionCard(card)}</React.Fragment>
               ) : (
-                <div
+                <ActionCardRenderer
                   key={card.id}
-                  className="flex items-start gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-tonal)] p-3.5"
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-elevated)]">
-                    <GoogleServiceIcon serviceId={card.serviceId} size={18} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-display text-xs font-semibold text-[var(--text-primary)]">
-                      {card.title}
-                    </p>
-                    {card.subtitle && (
-                      <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">
-                        {card.subtitle}
-                      </p>
-                    )}
-                  </div>
-                </div>
+                  card={card}
+                  index={index}
+                  onRequestConfirmation={onRequestConfirmation ?? (() => {})}
+                  onRecordActivity={onRecordActivity}
+                />
               )
             )}
           </div>

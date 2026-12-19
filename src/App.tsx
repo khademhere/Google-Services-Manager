@@ -5,15 +5,20 @@
 
 import { useCallback, useState } from 'react';
 import { ServicesProvider, useServices } from './context/ServicesContext';
+import { useActivityHistory } from './hooks/useActivityHistory';
 import { useManagerChat } from './hooks/useManagerChat';
 import { useTheme } from './hooks/useTheme';
 import { useWorkspaceShell } from './hooks/useWorkspaceShell';
-import type { ChatImageAttachment } from './types/chat';
-import type { StarterPromptCard } from './types/workspace';
+import type { ActivityHistoryEntry, ChatImageAttachment } from './types/chat';
+import type { GoogleServiceId, StarterPromptCard } from './types/workspace';
 import {
   CLIENT_MAX_IMAGES,
   readFileAsImageAttachment,
 } from './utils/chatStreamParser';
+import {
+  ActionConfirmationModal,
+  type PendingConfirmationRequest,
+} from './components/chat/ActionConfirmationModal';
 import { TopAppBar } from './components/shell/TopAppBar';
 import { NavigationRail } from './components/shell/NavigationRail';
 import { SettingsDialog } from './components/shell/SettingsDialog';
@@ -33,6 +38,26 @@ function WorkspaceShellContent({
 
   const [attachments, setAttachments] = useState<ChatImageAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<PendingConfirmationRequest | null>(null);
+  const [isConfirmSubmitting, setIsConfirmSubmitting] = useState<boolean>(false);
+
+  const mirrorActivityToShell = useCallback(
+    (entry: ActivityHistoryEntry) => {
+      shell.appendActivity({
+        category: 'service',
+        title: entry.actionLabel,
+        detail: entry.detail,
+        serviceIds:
+          entry.serviceId === 'search'
+            ? undefined
+            : [entry.serviceId as GoogleServiceId],
+      });
+    },
+    [shell.appendActivity]
+  );
+
+  const { recordAction } = useActivityHistory(mirrorActivityToShell);
 
   const handleChatActivity = useCallback(
     (title: string, detail: string, serviceIds?: StarterPromptCard['serviceIds']) => {
@@ -49,7 +74,37 @@ function WorkspaceShellContent({
   const chat = useManagerChat({
     highThinkingEnabled: shell.highThinkingEnabled,
     onChatActivity: handleChatActivity,
+    onRecordAction: recordAction,
   });
+
+  const handleRequestConfirmation = useCallback(
+    (request: PendingConfirmationRequest) => {
+      setPendingConfirmation({
+        ...request,
+        onConfirm: async () => {
+          setIsConfirmSubmitting(true);
+          try {
+            await request.onConfirm();
+          } finally {
+            setIsConfirmSubmitting(false);
+            setPendingConfirmation(null);
+          }
+        },
+        onSignInAndRun: request.onSignInAndRun
+          ? async () => {
+              setIsConfirmSubmitting(true);
+              try {
+                await request.onSignInAndRun?.();
+              } finally {
+                setIsConfirmSubmitting(false);
+                setPendingConfirmation(null);
+              }
+            }
+          : undefined,
+      });
+    },
+    []
+  );
 
   const handleAddImageFiles = useCallback(
     async (files: File[]) => {
@@ -205,6 +260,8 @@ function WorkspaceShellContent({
               onRegenerateMessage={(id) => void chat.regenerateMessage(id)}
               onSendStarter={handleSendStarter}
               promptFocusSignal={shell.promptFocusSignal}
+              onRequestConfirmation={handleRequestConfirmation}
+              onRecordActivity={recordAction}
             />
           )}
 
@@ -231,6 +288,15 @@ function WorkspaceShellContent({
         serviceId={shell.peekServiceId}
         onClose={shell.closeServicePeek}
         onAskManager={shell.askManagerAboutService}
+      />
+
+      {/* Material 3 Action Confirmation Dialog (Mandatory before Workspace Writes) */}
+      <ActionConfirmationModal
+        request={pendingConfirmation}
+        isSubmitting={isConfirmSubmitting}
+        onClose={() => {
+          if (!isConfirmSubmitting) setPendingConfirmation(null);
+        }}
       />
 
       {/* Material 3 Settings Modal */}

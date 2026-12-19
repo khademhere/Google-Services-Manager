@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUpRight, ImagePlus } from 'lucide-react';
 import { STARTER_PROMPTS } from '../../data/googleServices';
 import type { ChatImageAttachment, ChatMessage, ManagerActionCard } from '../../types/chat';
 import type { GoogleServiceId, StarterPromptCard } from '../../types/workspace';
+import type { PendingConfirmationRequest } from '../chat/ActionConfirmationModal';
 import { ChatThread } from '../chat/ChatThread';
 import { GeminiSparkleIcon, GoogleServiceIcon } from '../icons/GoogleServiceIcons';
 import { ManagerPromptBar } from './ManagerPromptBar';
@@ -28,7 +29,14 @@ interface ManagerHomeViewProps {
   onRegenerateMessage: (messageId: string) => void;
   onSendStarter: (starter: StarterPromptCard) => void;
   promptFocusSignal?: number;
-  /** Extensible renderer for Prompt 4 interactive Google service cards */
+  onRequestConfirmation?: (req: PendingConfirmationRequest) => void;
+  onRecordActivity?: (entry: {
+    serviceId: GoogleServiceId;
+    actionLabel: string;
+    status: 'completed' | 'draft' | 'paused' | 'error';
+    detail: string;
+    url?: string;
+  }) => void;
   renderActionCard?: (card: ManagerActionCard) => React.ReactNode;
 }
 
@@ -53,6 +61,8 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
   onRegenerateMessage,
   onSendStarter,
   promptFocusSignal = 0,
+  onRequestConfirmation,
+  onRecordActivity,
   renderActionCard,
 }) => {
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -177,6 +187,8 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
                 messages={messages}
                 isStreaming={isStreaming}
                 onRegenerate={onRegenerateMessage}
+                onRequestConfirmation={onRequestConfirmation}
+                onRecordActivity={onRecordActivity}
                 renderActionCard={renderActionCard}
               />
             ) : (

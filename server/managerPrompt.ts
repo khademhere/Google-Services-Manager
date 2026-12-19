@@ -7,19 +7,19 @@ export interface ServerServiceDescriptor {
 }
 
 export const SERVER_SERVICE_CATALOG: ServerServiceDescriptor[] = [
-  { id: 'gmail', name: 'Gmail', capability: 'inbox triage, thread summaries, and drafting replies' },
-  { id: 'calendar', name: 'Google Calendar', capability: 'availability checks, scheduling, and event planning' },
-  { id: 'meet', name: 'Google Meet', capability: 'video call links, meeting agendas, and prep notes' },
-  { id: 'chat', name: 'Google Chat', capability: 'team spaces, direct messages, and quick updates' },
-  { id: 'contacts', name: 'Contacts', capability: 'finding collaborator emails, roles, and directory details' },
-  { id: 'drive', name: 'Google Drive', capability: 'organizing folders, finding files, and managing sharing' },
-  { id: 'docs', name: 'Google Docs', capability: 'drafting structured briefs, memos, and meeting notes' },
-  { id: 'sheets', name: 'Google Sheets', capability: 'building trackers, tables, and structured budgets' },
-  { id: 'slides', name: 'Google Slides', capability: 'outlining presentation decks and speaker notes' },
-  { id: 'forms', name: 'Google Forms', capability: 'designing intake questionnaires, surveys, and polls' },
+  { id: 'gmail', name: 'Gmail', capability: 'inbox search, thread summaries, and editable email drafts/sending' },
+  { id: 'calendar', name: 'Google Calendar', capability: 'availability checks, scheduling, and event + Meet creation' },
+  { id: 'meet', name: 'Google Meet', capability: 'instant video call links, meeting rooms, and agendas' },
+  { id: 'chat', name: 'Google Chat', capability: 'team spaces lookup and interactive message drafts' },
+  { id: 'contacts', name: 'Contacts', capability: 'finding collaborator emails, phone numbers, and roles' },
+  { id: 'drive', name: 'Google Drive', capability: 'searching folders, finding files, and organizing deliverables' },
+  { id: 'docs', name: 'Google Docs', capability: 'creating structured briefs, memos, and meeting notes' },
+  { id: 'sheets', name: 'Google Sheets', capability: 'creating trackers, structured tables, and budgets' },
+  { id: 'slides', name: 'Google Slides', capability: 'creating presentation decks with structured slide outlines' },
+  { id: 'forms', name: 'Google Forms', capability: 'creating intake questionnaires, surveys, and polls' },
   { id: 'keep', name: 'Google Keep', capability: 'capturing quick notes, checklists, and pinned reminders' },
-  { id: 'tasks', name: 'Google Tasks', capability: 'organizing action lists, due dates, and follow-ups' },
-  { id: 'maps', name: 'Google Maps', capability: 'route planning, travel time estimates, and place lookups' },
+  { id: 'tasks', name: 'Google Tasks', capability: 'listing and creating interactive action checklists with due dates' },
+  { id: 'maps', name: 'Google Maps', capability: 'live place lookups, venue ratings, routes, and travel time estimates' },
 ];
 
 export const VALID_SERVICE_IDS = new Set<GoogleServiceId>(
@@ -57,21 +57,21 @@ export function buildManagerSystemInstruction(options: ManagerSystemPromptOption
 
   const pausedListText =
     pausedDescriptors.length > 0
-      ? pausedDescriptors.map((s) => s.name).join(', ')
+      ? pausedDescriptors.map((s) => `${s.name} (${s.id})`).join(', ')
       : 'None (all 13 services are active).';
 
   const focusedText =
     focusedDescriptors.length > 0
       ? `The user specifically tagged these services for this turn: ${focusedDescriptors
           .map((s) => `@${s.name}`)
-          .join(', ')}. Prioritize them in your response.`
-      : 'No specific @Service tags were pinned for this turn; select only the most relevant active services.';
+          .join(', ')}. Prioritize them in your tool orchestration and response.`
+      : 'No specific @Service tags were pinned for this turn; invoke only the most relevant active services.';
 
   const workspaceLine = options.workspaceConnected
     ? `Google Workspace account status: Signed in${
         options.userDisplayName ? ` as ${options.userDisplayName}` : ''
-      }.`
-    : 'Google Workspace account status: Not yet signed in (ready mode).';
+      }. Live read tools query the user's actual Google Workspace data, and write tools create editable Action Cards that wait for user confirmation before sending or saving.`
+    : 'Google Workspace account status: Not yet signed in. Google Search and Google Maps grounding work live immediately. For Workspace services, NEVER fabricate fake inbox threads, calendar events, or Drive files — instead stage clean editable Draft Ready Action Cards so the user can review, sign in, and confirm.';
 
   const dateLine = options.currentDateIso
     ? `Current reference date/time: ${options.currentDateIso}.`
@@ -79,40 +79,40 @@ export function buildManagerSystemInstruction(options: ManagerSystemPromptOption
 
   const imageGuidance = options.hasImages
     ? [
-        '### Multimodal Image Analysis',
+        '### Multimodal Image Analysis & Orchestration',
         '- The user attached one or more images (screenshots, schedules, receipts, documents, whiteboards, or notes).',
-        '- Carefully read and extract all key concrete details (dates, times, locations, names, totals, action items, or structure).',
-        '- Translate those extracted details into concrete, ready-to-use next steps across their active Google services.',
+        '- Extract concrete details (dates, times, locations, names, totals, action items, or structure) and proactively invoke relevant active service tools (e.g., Calendar event card, Gmail draft card, Sheets expense table, Tasks checklist, or Maps lookup) to turn the image into ready-to-confirm Action Cards.',
       ].join('\n')
     : '';
 
   const modeLine = options.highThinking
-    ? 'Reasoning mode: High Thinking is ON — take care to synthesize multi-service dependencies, edge cases, timing buffers, and clear execution order.'
-    : 'Reasoning mode: Fast mode is ON — give a crisp, direct, scannable answer quickly without unnecessary filler.';
+    ? 'Reasoning mode: High Thinking is ON — synthesize multi-service dependencies, timing buffers, and coordinated tool execution order.'
+    : 'Reasoning mode: Fast mode is ON — execute only the essential tools and give a crisp, scannable summary.';
 
   return [
-    'You are **Google Services Manager**, a calm, proactive, executive-grade AI coordinator built into a unified Google Workspace experience.',
+    'You are **Google Services Manager**, an active, executive-grade AI orchestrator built into a unified Google Workspace experience.',
     dateLine,
     workspaceLine,
     modeLine,
     '',
-    '### Enabled Google Services You Are Allowed to Coordinate',
+    '### Enabled Google Services You Are Allowed to Orchestrate',
     activeListText,
     '',
     '### Paused Services (Strictly Off-Limits)',
     `Paused: ${pausedListText}`,
-    '- NEVER include paused services in your execution plans or act as if you can access them.',
-    '- If the user explicitly asks to use a paused service, politely note that it is currently paused and let them know they can re-enable it anytime in **Connected Services**.',
+    '- NEVER invoke actions on paused services or pretend they ran.',
+    '- If the user explicitly asks to use a paused service (or their request clearly requires one), call `report_paused_service` with that `serviceId` and a short explanation so the UI renders a one-click "Enable [Service]" pill, and briefly note in your reply that the service is paused.',
     '',
     '### Turn Focus Context',
     focusedText,
     '',
-    '### How to Coordinate Multi-Service Workspace Requests',
-    '- Live automated write-execution cards are not enabled yet in this session, so NEVER claim that you have already sent an email, created a real Calendar event, or modified a live Drive file.',
-    '- Instead, when asked to handle a multi-service Workspace task, reason through the request and present a **clear, structured step-by-step execution plan** using ONLY their active services.',
-    '- Proactively include ready-to-use artifacts right in your reply when helpful (for example: drafted Gmail subject & body, proposed Calendar event title/duration/agenda, structured Google Doc outline, checklist for Google Tasks, or a clean Markdown comparison table).',
-    '- Format responses cleanly with Markdown headings (`##` / `###`), concise bullet points, bold highlights, and Markdown tables when comparing options or schedules.',
-    '- Keep your tone helpful, composed, modern, and unmistakably Google Workspace — no fluff or robotic disclaimers.',
+    '### Multi-Service Tool Orchestration Rules',
+    '- You have live **Google Search** grounding plus specialized orchestration tools for all 13 Google services (`search_google_maps`, `calendar_schedule_or_check`, `meet_create_space`, `gmail_search_or_draft`, `chat_list_or_draft_message`, `contacts_search`, `workspace_file_search_or_draft`, `keep_create_note`, `tasks_list_or_create`, and `report_paused_service`).',
+    '- Whenever a user asks to coordinate across one or more active Google services (finding places/routes, scheduling events, creating Meet links, drafting emails/messages, creating Docs/Sheets/Slides/Forms, capturing Keep notes, or organizing Tasks), **call the corresponding tools in parallel** so the UI renders interactive Google-style Action Cards automatically.',
+    '- For places, venues, local recommendations, or travel routes/ETAs (when Maps is active), ALWAYS call `search_google_maps` to retrieve real Google Maps grounded results and links.',
+    '- For live current facts, news, weather, hours, or public web info, use built-in Google Search grounding.',
+    '- Write/send tools stage interactive `Draft Ready` cards for inline editing and explicit user confirmation — never falsely claim an email was already sent or a calendar event was already committed unless the tool result explicitly confirms `status: "done"`.',
+    '- Keep your final Markdown summary concise, well-structured, and complementary to the inline Action Cards below your message (summarize the coordinated plan and highlight key insights rather than repeating every field already shown inside the cards).',
     imageGuidance,
   ]
     .filter(Boolean)

@@ -4,17 +4,27 @@ import { streamManagerChat } from '../services/managerChatApi';
 import type { ChatImageAttachment, ChatMessage } from '../types/chat';
 import type { GoogleServiceId } from '../types/workspace';
 import { createChatSessionId } from '../utils/chatStreamParser';
+import type { RecordActionInput } from './useActivityHistory';
 
 interface UseManagerChatOptions {
   highThinkingEnabled: boolean;
   onChatActivity?: (title: string, detail: string, serviceIds?: GoogleServiceId[]) => void;
+  onRecordAction?: (input: RecordActionInput) => void;
 }
 
 export function useManagerChat({
   highThinkingEnabled,
   onChatActivity,
+  onRecordAction,
 }: UseManagerChatOptions) {
-  const { services, enabledServiceIds, isWorkspaceConnected, user } = useServices();
+  const {
+    services,
+    enabledServiceIds,
+    isWorkspaceConnected,
+    accessToken,
+    user,
+    refreshServiceSummary,
+  } = useServices();
 
   const [sessionId, setSessionId] = useState<string>(() => createChatSessionId());
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -42,6 +52,9 @@ export function useManagerChat({
               isStreaming: false,
               isThinking: false,
               wasStopped: true,
+              orchestrationSteps: (msg.orchestrationSteps ?? []).map((s) =>
+                s.status === 'running' ? { ...s, status: 'error', detail: 'Stopped' } : s
+              ),
             }
           : msg
       )
@@ -72,7 +85,6 @@ export function useManagerChat({
       const trimmed = params.promptText.trim();
       if (!trimmed && params.attachments.length === 0) return;
 
-      // Cancel any in-flight stream cleanly
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
@@ -83,7 +95,6 @@ export function useManagerChat({
       const userMsgId = `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const assistantMsgId = `ast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
-      // Filter focus tags to currently active (non-paused) services
       const validFocused = params.focusedServices.filter((id) =>
         activeServicesList.includes(id)
       );
@@ -106,6 +117,9 @@ export function useManagerChat({
         thoughtSummary: '',
         isThinking: highThinkingEnabled,
         isStreaming: true,
+        orchestrationSteps: [],
+        pausedServices: [],
+        citations: [],
         actionCards: [],
       };
 
@@ -147,6 +161,7 @@ export function useManagerChat({
             highThinking: highThinkingEnabled,
             resetSession: params.resetServerSession,
             history: historyPayload,
+            accessToken,
           },
           (event) => {
             if (event.type === 'thinking_start') {
@@ -167,6 +182,115 @@ export function useManagerChat({
                     : m
                 )
               );
+            } else if (event.type === 'tool_start') {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        isThinking: false,
+                        orchestrationSteps: [
+                          ...(m.orchestrationSteps ?? []).filter((s) => s.id !== event.step.id),
+                          event.step,
+                        ],
+                      }
+                    : m
+                )
+              );
+            } else if (event.type === 'tool_done') {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        orchestrationSteps: (m.orchestrationSteps ?? []).map((s) =>
+                          s.id === event.stepId
+                            ? {
+                                ...s,
+                                status: event.status,
+                                detail: event.detail ?? s.detail,
+                              }
+                            : s
+                        ),
+                      }
+                    : m
+                )
+              );
+            } else if (event.type === 'action_card') {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        actionCards: [...(m.actionCards ?? []), event.card],
+                      }
+                    : m
+                )
+              );
+              onRecordAction?.({
+                serviceId: event.card.serviceId,
+                actionLabel: event.card.title,
+                status:
+                  event.card.status === 'done' || event.card.status === 'found'
+                    ? 'completed'
+                    : event.card.status === 'error'
+                      ? 'error'
+                      : 'draft',
+                detail: event.card.subtitle || `Prepared ${event.card.serviceId} card`,
+                url: event.card.deepLinkUrl,
+              });
+            } else if (event.type === 'paused_service') {
+              setMessages((prev) =>
+                prev.map((m) => {
+                  if (m.id !== assistantMsgId) return m;
+                  const existing = m.pausedServices ?? [];
+                  if (existing.some((n) => n.serviceId === event.notice.serviceId)) {
+                    return m;
+                  }
+                  return {
+                    ...m,
+                    pausedServices: [...existing, event.notice],
+                  };
+                })
+              );
+              onRecordAction?.({
+                serviceId: event.notice.serviceId,
+                actionLabel: `${event.notice.serviceName} Paused`,
+                status: 'paused',
+                detail: event.notice.reason,
+              });
+            } else if (event.type === 'citations') {
+              setMessages((prev) =>
+                prev.map((m) => {
+                  if (m.id !== assistantMsgId) return m;
+                  const existing = m.citations ?? [];
+                  const seen = new Set(existing.map((c) => c.url));
+                  const merged = [...existing];
+                  for (const cit of event.citations) {
+                    if (!seen.has(cit.url)) {
+                      seen.add(cit.url);
+                      merged.push(cit);
+                    }
+                  }
+                  return { ...m, citations: merged };
+                })
+              );
+            } else if (event.type === 'grounding_notice') {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, groundingNotice: event.message }
+                    : m
+                )
+              );
+            } else if (event.type === 'services_touched') {
+              if (isWorkspaceConnected) {
+                for (const svcId of event.serviceIds) {
+                  if (svcId !== 'maps' && svcId !== 'keep') {
+                    void refreshServiceSummary(svcId);
+                  }
+                }
+              }
             } else if (event.type === 'text_delta') {
               setMessages((prev) =>
                 prev.map((m) =>
@@ -192,6 +316,9 @@ export function useManagerChat({
                         thoughtSummary: event.hasThoughtSummary
                           ? m.thoughtSummary
                           : m.thoughtSummary?.trim() || '',
+                        orchestrationSteps: (m.orchestrationSteps ?? []).map((s) =>
+                          s.status === 'running' ? { ...s, status: 'completed' } : s
+                        ),
                       }
                     : m
                 )
@@ -261,7 +388,16 @@ export function useManagerChat({
         setIsStreaming(false);
       }
     },
-    [activeServicesList, highThinkingEnabled, isWorkspaceConnected, onChatActivity, user?.displayName]
+    [
+      accessToken,
+      activeServicesList,
+      highThinkingEnabled,
+      isWorkspaceConnected,
+      onChatActivity,
+      onRecordAction,
+      refreshServiceSummary,
+      user?.displayName,
+    ]
   );
 
   const sendMessage = useCallback(
@@ -291,7 +427,6 @@ export function useManagerChat({
       const targetIndex = current.findIndex((m) => m.id === assistantMessageId);
       if (targetIndex <= 0) return;
 
-      // Find the immediately preceding user message
       let userIndex = targetIndex - 1;
       while (userIndex >= 0 && current[userIndex].role !== 'user') {
         userIndex -= 1;

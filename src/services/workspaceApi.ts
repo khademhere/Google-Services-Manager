@@ -1,14 +1,29 @@
 import { GoogleServiceId, ServiceLiveSummary, ServicePeekItem } from '../types/workspace';
+import { RATE_LIMIT_MESSAGE } from '../utils/summaryCache';
 import { formatRelativeDate } from '../utils/workspaceLogic';
 import { FIREBASE_PROJECT_ID } from './googleAuth';
 
 export interface FetchSummaryResult {
   summary: ServiceLiveSummary;
   unauthorized?: boolean;
+  rateLimited?: boolean;
 }
 
 function nowTimeLabel(): string {
   return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function makeRateLimitedResult(): FetchSummaryResult {
+  return {
+    rateLimited: true,
+    summary: {
+      status: 'rate_limited',
+      summaryLine: RATE_LIMIT_MESSAGE,
+      errorMessage:
+        'Google API rate limit reached briefly. Automatic retries are paused — click to retry.',
+      items: [],
+    },
+  };
 }
 
 async function fetchJson(
@@ -59,6 +74,9 @@ async function fetchDriveCollection(
       },
     };
   }
+  if (status === 429) {
+    return makeRateLimitedResult();
+  }
   if (!ok) {
     return {
       summary: {
@@ -79,6 +97,7 @@ async function fetchDriveCollection(
         itemCount: 0,
         items: [],
         lastSyncedAt: nowTimeLabel(),
+        fetchedAt: Date.now(),
       },
     };
   }
@@ -102,6 +121,7 @@ async function fetchDriveCollection(
       itemCount: files.length,
       items,
       lastSyncedAt: nowTimeLabel(),
+      fetchedAt: Date.now(),
     },
   };
 }
@@ -116,6 +136,9 @@ async function fetchGmailSummary(accessToken: string): Promise<FetchSummaryResul
       unauthorized: true,
       summary: { status: 'error', summaryLine: 'Session expired.', items: [] },
     };
+  }
+  if (listRes.status === 429) {
+    return makeRateLimitedResult();
   }
   if (!listRes.ok) {
     return {
@@ -141,39 +164,49 @@ async function fetchGmailSummary(accessToken: string): Promise<FetchSummaryResul
         itemCount: 0,
         items: [],
         lastSyncedAt: nowTimeLabel(),
+        fetchedAt: Date.now(),
       },
     };
   }
 
-  // Fetch lightweight metadata headers for the top 5 inbox messages
-  const details = await Promise.all(
-    messages.slice(0, 5).map(async (msg) => {
-      const detail = await fetchJson(
-        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`,
-        accessToken
-      );
-      if (!detail.ok || !detail.data) {
-        return {
-          id: msg.id,
-          title: 'Inbox message',
-          subtitle: 'Metadata unavailable',
-        } as ServicePeekItem;
-      }
-      const headers: { name: string; value: string }[] = detail.data.payload?.headers || [];
-      const subject =
-        headers.find((h) => h.name.toLowerCase() === 'subject')?.value || '(No subject)';
-      const from = headers.find((h) => h.name.toLowerCase() === 'from')?.value || 'Unknown sender';
-      const dateRaw = headers.find((h) => h.name.toLowerCase() === 'date')?.value;
-      const cleanFrom = from.replace(/<[^>]+>/g, '').replace(/"/g, '').trim() || from;
+  // Fetch lightweight metadata headers sequentially and stop immediately on 401 or 429
+  const details: ServicePeekItem[] = [];
+  for (const msg of messages.slice(0, 5)) {
+    const detail = await fetchJson(
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`,
+      accessToken
+    );
+    if (detail.status === 401) {
       return {
+        unauthorized: true,
+        summary: { status: 'error', summaryLine: 'Session expired.', items: [] },
+      };
+    }
+    if (detail.status === 429) {
+      return makeRateLimitedResult();
+    }
+    if (!detail.ok || !detail.data) {
+      details.push({
         id: msg.id,
-        title: subject,
-        subtitle: cleanFrom,
-        timestamp: dateRaw ? formatRelativeDate(dateRaw) : undefined,
-        url: `https://mail.google.com/mail/u/0/#inbox/${msg.id}`,
-      } as ServicePeekItem;
-    })
-  );
+        title: 'Inbox message',
+        subtitle: 'Metadata unavailable',
+      });
+      continue;
+    }
+    const headers: { name: string; value: string }[] = detail.data.payload?.headers || [];
+    const subject =
+      headers.find((h) => h.name.toLowerCase() === 'subject')?.value || '(No subject)';
+    const from = headers.find((h) => h.name.toLowerCase() === 'from')?.value || 'Unknown sender';
+    const dateRaw = headers.find((h) => h.name.toLowerCase() === 'date')?.value;
+    const cleanFrom = from.replace(/<[^>]+>/g, '').replace(/"/g, '').trim() || from;
+    details.push({
+      id: msg.id,
+      title: subject,
+      subtitle: cleanFrom,
+      timestamp: dateRaw ? formatRelativeDate(dateRaw) : undefined,
+      url: `https://mail.google.com/mail/u/0/#inbox/${msg.id}`,
+    });
+  }
 
   return {
     summary: {
@@ -182,6 +215,7 @@ async function fetchGmailSummary(accessToken: string): Promise<FetchSummaryResul
       itemCount: totalEstimate,
       items: details,
       lastSyncedAt: nowTimeLabel(),
+      fetchedAt: Date.now(),
     },
   };
 }
@@ -203,6 +237,9 @@ async function fetchCalendarSummary(accessToken: string): Promise<FetchSummaryRe
       summary: { status: 'error', summaryLine: 'Session expired.', items: [] },
     };
   }
+  if (res.status === 429) {
+    return makeRateLimitedResult();
+  }
   if (!res.ok) {
     return {
       summary: {
@@ -223,6 +260,7 @@ async function fetchCalendarSummary(accessToken: string): Promise<FetchSummaryRe
         itemCount: 0,
         items: [],
         lastSyncedAt: nowTimeLabel(),
+        fetchedAt: Date.now(),
       },
     };
   }
@@ -247,6 +285,7 @@ async function fetchCalendarSummary(accessToken: string): Promise<FetchSummaryRe
       itemCount: events.length,
       items,
       lastSyncedAt: nowTimeLabel(),
+      fetchedAt: Date.now(),
     },
   };
 }
@@ -261,6 +300,10 @@ async function fetchMeetSummary(accessToken: string): Promise<FetchSummaryResult
       unauthorized: true,
       summary: { status: 'error', summaryLine: 'Session expired.', items: [] },
     };
+  }
+
+  if (res.status === 429) {
+    return makeRateLimitedResult();
   }
 
   const records: any[] =
@@ -283,6 +326,7 @@ async function fetchMeetSummary(accessToken: string): Promise<FetchSummaryResult
         itemCount: records.length,
         items,
         lastSyncedAt: nowTimeLabel(),
+        fetchedAt: Date.now(),
       },
     };
   }
@@ -298,6 +342,15 @@ async function fetchMeetSummary(accessToken: string): Promise<FetchSummaryResult
     `https://www.googleapis.com/calendar/v3/calendars/primary/events?${calParams.toString()}`,
     accessToken
   );
+  if (calRes.status === 401) {
+    return {
+      unauthorized: true,
+      summary: { status: 'error', summaryLine: 'Session expired.', items: [] },
+    };
+  }
+  if (calRes.status === 429) {
+    return makeRateLimitedResult();
+  }
   if (calRes.ok && Array.isArray(calRes.data?.items)) {
     const meetEvents = calRes.data.items.filter(
       (ev: any) => Boolean(ev.hangoutLink) || Boolean(ev.conferenceData)
@@ -319,6 +372,7 @@ async function fetchMeetSummary(accessToken: string): Promise<FetchSummaryResult
           itemCount: meetEvents.length,
           items,
           lastSyncedAt: nowTimeLabel(),
+          fetchedAt: Date.now(),
         },
       };
     }
@@ -331,6 +385,7 @@ async function fetchMeetSummary(accessToken: string): Promise<FetchSummaryResult
       itemCount: 0,
       items: [],
       lastSyncedAt: nowTimeLabel(),
+      fetchedAt: Date.now(),
     },
   };
 }
@@ -342,6 +397,9 @@ async function fetchChatSummary(accessToken: string): Promise<FetchSummaryResult
       unauthorized: true,
       summary: { status: 'error', summaryLine: 'Session expired.', items: [] },
     };
+  }
+  if (res.status === 429) {
+    return makeRateLimitedResult();
   }
   if (!res.ok) {
     const consoleUrl = `https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat?project=${FIREBASE_PROJECT_ID}`;
@@ -360,6 +418,7 @@ async function fetchChatSummary(accessToken: string): Promise<FetchSummaryResult
         helpLabel: 'Open Google Chat API Configuration',
         items: [],
         lastSyncedAt: nowTimeLabel(),
+        fetchedAt: Date.now(),
       },
     };
   }
@@ -373,6 +432,7 @@ async function fetchChatSummary(accessToken: string): Promise<FetchSummaryResult
         itemCount: 0,
         items: [],
         lastSyncedAt: nowTimeLabel(),
+        fetchedAt: Date.now(),
       },
     };
   }
@@ -391,6 +451,7 @@ async function fetchChatSummary(accessToken: string): Promise<FetchSummaryResult
       itemCount: spaces.length,
       items,
       lastSyncedAt: nowTimeLabel(),
+      fetchedAt: Date.now(),
     },
   };
 }
@@ -405,6 +466,9 @@ async function fetchContactsSummary(accessToken: string): Promise<FetchSummaryRe
       unauthorized: true,
       summary: { status: 'error', summaryLine: 'Session expired.', items: [] },
     };
+  }
+  if (res.status === 429) {
+    return makeRateLimitedResult();
   }
   if (!res.ok) {
     return {
@@ -428,6 +492,7 @@ async function fetchContactsSummary(accessToken: string): Promise<FetchSummaryRe
         itemCount: 0,
         items: [],
         lastSyncedAt: nowTimeLabel(),
+        fetchedAt: Date.now(),
       },
     };
   }
@@ -450,6 +515,7 @@ async function fetchContactsSummary(accessToken: string): Promise<FetchSummaryRe
       itemCount: totalPeople,
       items,
       lastSyncedAt: nowTimeLabel(),
+      fetchedAt: Date.now(),
     },
   };
 }
@@ -464,6 +530,9 @@ async function fetchTasksSummary(accessToken: string): Promise<FetchSummaryResul
       unauthorized: true,
       summary: { status: 'error', summaryLine: 'Session expired.', items: [] },
     };
+  }
+  if (listsRes.status === 429) {
+    return makeRateLimitedResult();
   }
   if (!listsRes.ok) {
     return {
@@ -485,6 +554,7 @@ async function fetchTasksSummary(accessToken: string): Promise<FetchSummaryResul
         itemCount: 0,
         items: [],
         lastSyncedAt: nowTimeLabel(),
+        fetchedAt: Date.now(),
       },
     };
   }
@@ -494,6 +564,15 @@ async function fetchTasksSummary(accessToken: string): Promise<FetchSummaryResul
     `https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(primaryList.id)}/tasks?maxResults=6&showCompleted=false`,
     accessToken
   );
+  if (tasksRes.status === 401) {
+    return {
+      unauthorized: true,
+      summary: { status: 'error', summaryLine: 'Session expired.', items: [] },
+    };
+  }
+  if (tasksRes.status === 429) {
+    return makeRateLimitedResult();
+  }
   const openTasks: any[] =
     tasksRes.ok && Array.isArray(tasksRes.data?.items) ? tasksRes.data.items : [];
 
@@ -505,6 +584,7 @@ async function fetchTasksSummary(accessToken: string): Promise<FetchSummaryResul
         itemCount: 0,
         items: [],
         lastSyncedAt: nowTimeLabel(),
+        fetchedAt: Date.now(),
       },
     };
   }
@@ -524,6 +604,7 @@ async function fetchTasksSummary(accessToken: string): Promise<FetchSummaryResul
       itemCount: openTasks.length,
       items,
       lastSyncedAt: nowTimeLabel(),
+      fetchedAt: Date.now(),
     },
   };
 }

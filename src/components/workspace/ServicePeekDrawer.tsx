@@ -75,14 +75,12 @@ export const ServicePeekDrawer: React.FC<ServicePeekDrawerProps> = ({
     return () => document.removeEventListener('keydown', handleKey);
   }, [serviceId, onClose]);
 
-  // Trigger a fresh live fetch when peeking a connected OAuth service if still idle
+  // Lazy-load live data when the user opens a connected OAuth service drawer
+  // (respects 60s cache TTL, deduplicates in-flight calls, and never auto-retries after 429)
   useEffect(() => {
-    if (!service) return;
-    const summary = summaries[service.id];
-    if (service.requiresWorkspaceOAuth && isWorkspaceConnected && summary?.status === 'idle') {
-      void refreshServiceSummary(service.id);
-    }
-  }, [service, isWorkspaceConnected, summaries, refreshServiceSummary]);
+    if (!service || !service.requiresWorkspaceOAuth || !isWorkspaceConnected) return;
+    void refreshServiceSummary(service.id);
+  }, [service?.id, service?.requiresWorkspaceOAuth, isWorkspaceConnected, refreshServiceSummary]);
 
   if (!service) return null;
 
@@ -207,7 +205,7 @@ export const ServicePeekDrawer: React.FC<ServicePeekDrawerProps> = ({
               {service.requiresWorkspaceOAuth && isWorkspaceConnected && (
                 <button
                   type="button"
-                  onClick={() => void refreshServiceSummary(service.id)}
+                  onClick={() => void refreshServiceSummary(service.id, { force: true })}
                   disabled={summary?.status === 'loading'}
                   aria-label={`Refresh ${service.name} items`}
                   className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--google-blue-strong)] transition-colors hover:bg-[var(--surface-tonal)] disabled:opacity-50 dark:text-[var(--google-blue)]"
@@ -300,7 +298,34 @@ export const ServicePeekDrawer: React.FC<ServicePeekDrawerProps> = ({
               </div>
             )}
 
-            {/* 5. Error State */}
+            {/* 5. Rate-Limited State (HTTP 429 — No Auto-Retry) */}
+            {service.requiresWorkspaceOAuth &&
+              isWorkspaceConnected &&
+              summary?.status === 'rate_limited' && (
+                <button
+                  type="button"
+                  onClick={() => void refreshServiceSummary(service.id, { force: true })}
+                  className="w-full rounded-[22px] border border-[#FBBC04]/35 bg-[#FEF7E0]/75 p-4 text-left transition-colors hover:bg-[#FEF7E0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] dark:bg-[#FBBC04]/12 dark:hover:bg-[#FBBC04]/18"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <PauseCircle
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#B06000] dark:text-[#FDD663]"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-[#7A4400] dark:text-[#FDD663]">
+                        Paused briefly due to rate limit — click to retry
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#8C5000]/90 dark:text-[#FDD663]/80">
+                        Automatic refreshes are paused to avoid rate limits. Click anywhere here when
+                        you are ready to retry.
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              )}
+
+            {/* 6. Error State */}
             {service.requiresWorkspaceOAuth && isWorkspaceConnected && summary?.status === 'error' && (
               <div className="rounded-[22px] border border-[var(--border-hairline)] bg-[var(--surface-tonal)] p-4">
                 <div className="flex items-start gap-2.5">
@@ -316,7 +341,7 @@ export const ServicePeekDrawer: React.FC<ServicePeekDrawerProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => void refreshServiceSummary(service.id)}
+                      onClick={() => void refreshServiceSummary(service.id, { force: true })}
                       className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
                     >
                       <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />

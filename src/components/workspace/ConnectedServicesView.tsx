@@ -71,6 +71,7 @@ export const ConnectedServicesView: React.FC<ConnectedServicesViewProps> = ({
     toggleService,
     isServiceEnabled,
     getServiceStatus,
+    refreshServiceSummary,
     refreshAllSummaries,
   } = useServices();
 
@@ -183,7 +184,7 @@ export const ConnectedServicesView: React.FC<ConnectedServicesViewProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={() => void refreshAllSummaries()}
+                    onClick={() => void refreshAllSummaries({ force: true })}
                     disabled={isRefreshingAll}
                     className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-4 text-xs font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
                   >
@@ -361,15 +362,30 @@ export const ConnectedServicesView: React.FC<ConnectedServicesViewProps> = ({
                   </div>
 
                   {/* Contextual Live Summary & Inspect Action */}
-                  <div className="mt-4 flex items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-3.5">
+                  <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3.5">
                     <div className="min-w-0 flex-1">
                       {isLoading ? (
                         <div
                           aria-label={`Loading ${service.name} summary`}
                           className="skeleton-shimmer h-3.5 w-4/5 rounded-full"
                         />
+                      ) : enabled && summary?.status === 'rate_limited' ? (
+                        <button
+                          type="button"
+                          onClick={() => void refreshServiceSummary(service.id, { force: true })}
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[#FEF7E0] px-2.5 py-0.5 text-left text-[11px] font-medium text-[#B06000] transition-colors hover:bg-[#FEEFC3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] dark:bg-[#FBBC04]/15 dark:text-[#FDD663] dark:hover:bg-[#FBBC04]/25"
+                          title="Paused briefly due to rate limit — click to retry"
+                        >
+                          <RefreshCw className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span className="truncate">
+                            Paused briefly due to rate limit — click to retry
+                          </span>
+                        </button>
                       ) : (
-                        <p className="truncate text-[11px] text-[var(--text-muted)]" title={summary?.summaryLine || service.readyPreview}>
+                        <p
+                          className="truncate text-[11px] text-[var(--text-muted)]"
+                          title={summary?.summaryLine || service.readyPreview}
+                        >
                           {enabled
                             ? summary?.summaryLine || service.readyPreview
                             : 'Paused — excluded from Manager context'}
@@ -377,15 +393,33 @@ export const ConnectedServicesView: React.FC<ConnectedServicesViewProps> = ({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onInspectService(service.id)}
-                      aria-label={`Inspect ${service.name}`}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap text-[var(--google-blue-strong)] transition-colors hover:bg-[var(--surface-active-pill)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] dark:text-[var(--google-blue)]"
-                    >
-                      <span>Inspect</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {isWorkspaceConnected && service.requiresWorkspaceOAuth && enabled && (
+                        <button
+                          type="button"
+                          onClick={() => void refreshServiceSummary(service.id, { force: true })}
+                          disabled={isLoading}
+                          aria-label={`Refresh ${service.name}`}
+                          title={`Refresh ${service.name}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onInspectService(service.id)}
+                        aria-label={`Inspect ${service.name}`}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap text-[var(--google-blue-strong)] transition-colors hover:bg-[var(--surface-active-pill)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] dark:text-[var(--google-blue)]"
+                      >
+                        <span>Inspect</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 </article>
               );
