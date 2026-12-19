@@ -1,0 +1,333 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+ * Material Design 3 + Gemini Design Tokens
+ * Light Mode (Default) & Gemini Dark Mode
+ * ============================================================================ */
+:root {
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Surface hierarchy (Light) */
+  --surface-canvas: #FFFFFF;
+  --surface-rail: #F8F9FA;
+  --surface-tonal: #F0F4F9;
+  --surface-elevated: #FFFFFF;
+  --surface-pill: #E9EEF6;
+  --surface-hover: #E7ECF3;
+  --surface-active-pill: #D3E3FD;
+  --surface-fab: #C2E7FF;
+  --surface-fab-hover: #B1DDFB;
+
+  /* Text hierarchy (Light) */
+  --text-primary: #1F1F1F;
+  --text-secondary: #444746;
+  --text-muted: #5F6368;
+  --text-on-active-pill: #001D35;
+  --text-on-fab: #001D35;
+
+  /* Hairlines & borders */
+  --border-hairline: #E1E3E1;
+  --border-subtle: rgba(31, 31, 31, 0.08);
+  --border-strong: #C4C7C5;
+
+  /* Google & Gemini Accents */
+  --google-blue: #1A73E8;
+  --google-blue-strong: #0B57D0;
+  --google-red: #EA4335;
+  --google-yellow: #FBBC04;
+  --google-green: #34A853;
+  --gemini-start: #4285F4;
+  --gemini-mid: #9B72CB;
+  --gemini-end: #D96570;
+
+  /* Elevation shadows */
+  --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-prompt: 0 2px 12px rgba(26, 115, 232, 0.06), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --shadow-card-hover: 0 2px 10px rgba(0, 0, 0, 0.06);
+
+  /* Material 3 Emphasized Easing */
+  --ease-m3-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --ease-m3-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+
+.dark {
+  /* Surface hierarchy (Gemini Dark) */
+  --surface-canvas: #131314;
+  --surface-rail: #1E1F20;
+  --surface-tonal: #1E1F20;
+  --surface-elevated: #282A2C;
+  --surface-pill: #282A2C;
+  --surface-hover: #333537;
+  --surface-active-pill: #004A77;
+  --surface-fab: #004A77;
+  --surface-fab-hover: #005B91;
+
+  /* Text hierarchy (Dark - optical compensation) */
+  --text-primary: #E3E3E3;
+  --text-secondary: #C4C7C5;
+  --text-muted: #9AA0A6;
+  --text-on-active-pill: #C2E7FF;
+  --text-on-fab: #C2E7FF;
+
+  /* Hairlines & borders */
+  --border-hairline: #333537;
+  --border-subtle: rgba(227, 227, 227, 0.09);
+  --border-strong: #444746;
+
+  /* Accents (Dark) */
+  --google-blue: #8AB4F8;
+  --google-blue-strong: #A8C7FA;
+
+  /* Elevation shadows */
+  --shadow-popover: 0 8px 28px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.32);
+  --shadow-prompt: 0 4px 20px rgba(0, 0, 0, 0.35);
+  --shadow-card-hover: 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    letter-spacing: 0.005em;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  code, kbd, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* ============================================================================
+ * Gemini Motion & Micro-Interaction Utilities
+ * ============================================================================ */
+@keyframes gemini-sparkle-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.75) rotate(-18deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes gemini-gradient-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes view-fade-slide {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes popover-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes soft-pulse-ring {
+  0%, 100% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.animate-sparkle-enter {
+  animation: gemini-sparkle-enter 520ms var(--ease-m3-emphasized) both;
+}
+
+.animate-view-enter {
+  animation: view-fade-slide 240ms var(--ease-m3-emphasized) both;
+}
+
+.animate-popover-enter {
+  animation: popover-enter 180ms var(--ease-m3-emphasized) both;
+}
+
+.animate-soft-pulse {
+  animation: soft-pulse-ring 2.6s ease-in-out infinite;
+}
+
+.gemini-text-gradient {
+  background: linear-gradient(
+    90deg,
+    #4285F4 0%,
+    #7B7CEB 34%,
+    #9B72CB 62%,
+    #D96570 100%
+  );
+  background-size: 180% 180%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gemini-gradient-shift 9s ease infinite;
+}
+
+.gemini-focus-ring {
+  position: relative;
+}
+
+.gemini-focus-ring::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(120deg, #4285F4, #9B72CB, #D96570, #4285F4);
+  background-size: 240% 240%;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-m3-emphasized);
+}
+
+.gemini-focus-ring[data-focused="true"]::before,
+.gemini-focus-ring:focus-within::before {
+  opacity: 1;
+  animation: gemini-gradient-shift 4.5s ease infinite;
+}
+
+.gemini-focus-glow[data-focused="true"],
+.gemini-focus-glow:focus-within {
+  box-shadow:
+    0 0 0 3px rgba(66, 133, 244, 0.12),
+    0 6px 24px rgba(155, 114, 203, 0.14);
+}
+
+.dark .gemini-focus-glow[data-focused="true"],
+.dark .gemini-focus-glow:focus-within {
+  box-shadow:
+    0 0 0 3px rgba(138, 180, 248, 0.14),
+    0 8px 28px rgba(155, 114, 203, 0.22);
+}
+
+/* Google 4-color avatar ring */
+.google-avatar-ring {
+  background: conic-gradient(
+    from -45deg,
+    #EA4335 0deg 90deg,
+    #4285F4 90deg 180deg,
+    #34A853 180deg 270deg,
+    #FBBC04 270deg 360deg
+  );
+}
+
+@keyframes slide-in-right {
+  0% {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes card-stagger-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-drawer-right {
+  animation: slide-in-right 260ms var(--ease-m3-emphasized) both;
+}
+
+.animate-card-enter {
+  animation: card-stagger-enter 280ms var(--ease-m3-emphasized) both;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--surface-hover) 25%,
+    var(--surface-elevated) 50%,
+    var(--surface-hover) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+/* Custom subtle scrollbars */
+.workspace-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.workspace-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.workspace-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sparkle-enter,
+  .animate-view-enter,
+  .animate-popover-enter,
+  .animate-soft-pulse,
+  .animate-drawer-right,
+  .animate-card-enter,
+  .skeleton-shimmer,
+  .gemini-text-gradient,
+  .gemini-focus-ring::before {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}

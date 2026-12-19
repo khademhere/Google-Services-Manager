@@ -1,0 +1,6 @@
+{
+  "name": "Google Services Manager",
+  "description": "A unified AI manager workspace for coordinating across Google Maps, Meet, Calendar, Gmail, Drive, Docs, Search, YouTube, and Workspace services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
