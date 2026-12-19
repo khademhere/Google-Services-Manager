@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AudioLines,
   Menu,
   Moon,
   Search,
@@ -42,6 +43,9 @@ interface TopAppBarProps {
   onNewSession: () => void;
   onOpenSettings: () => void;
   onSubmitCommandAsPrompt: (text: string) => void;
+  isVoiceOpen?: boolean;
+  isVoiceActive?: boolean;
+  onStartOrToggleVoice?: () => void;
 }
 
 export const TopAppBar: React.FC<TopAppBarProps> = ({
@@ -59,6 +63,9 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
   onNewSession,
   onOpenSettings,
   onSubmitCommandAsPrompt,
+  isVoiceOpen = false,
+  isVoiceActive = false,
+  onStartOrToggleVoice,
 }) => {
   const { services, activeCount, totalCount, isWorkspaceConnected, user } = useServices();
 
@@ -347,6 +354,28 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             />
           </span>
           <span className="tabular-nums">{statusPillLabel}</span>
+        </button>
+
+        {/* Subtle Quick-Voice Entry Icon Button */}
+        <button
+          type="button"
+          onClick={onStartOrToggleVoice}
+          aria-label={isVoiceOpen ? 'Focus active Live Voice session' : 'Talk to Manager with Live Voice'}
+          aria-pressed={isVoiceOpen}
+          title={isVoiceOpen ? 'Live Voice session open' : 'Talk to Manager (Live Voice)'}
+          className={`relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] ${
+            isVoiceOpen
+              ? 'bg-[var(--surface-active-pill)] text-[var(--text-on-active-pill)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--surface-tonal)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <AudioLines className="h-[19px] w-[19px]" aria-hidden="true" />
+          {isVoiceActive && (
+            <span
+              aria-hidden="true"
+              className="animate-soft-pulse absolute right-2 top-2 h-2 w-2 rounded-full bg-[#34A853]"
+            />
+          )}
         </button>
 
         {/* Light / Dark Theme Toggle */}

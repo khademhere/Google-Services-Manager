@@ -38,6 +38,10 @@ interface ManagerHomeViewProps {
     url?: string;
   }) => void;
   renderActionCard?: (card: ManagerActionCard) => React.ReactNode;
+  isVoiceOpen?: boolean;
+  isVoiceActive?: boolean;
+  miniVoiceBar?: React.ReactNode;
+  onStartOrToggleVoice?: () => void;
 }
 
 export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
@@ -64,6 +68,10 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
   onRequestConfirmation,
   onRecordActivity,
   renderActionCard,
+  isVoiceOpen = false,
+  isVoiceActive = false,
+  miniVoiceBar,
+  onStartOrToggleVoice,
 }) => {
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -276,8 +284,9 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
         )}
       </div>
 
-      {/* Floating Bottom Multimodal Prompt Bar */}
+      {/* Floating Bottom Multimodal Prompt Bar (+ Docked Mini Voice Bar when minimized) */}
       <div className="shrink-0 bg-[var(--surface-canvas)] px-4 pb-3.5 pt-2 sm:px-8 sm:pb-5">
+        {miniVoiceBar}
         <ManagerPromptBar
           value={promptDraft}
           onChange={onPromptDraftChange}
@@ -295,6 +304,9 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
           onStop={onStopStreaming}
           statusNotice={statusNotice}
           onDismissNotice={onDismissNotice}
+          isVoiceOpen={isVoiceOpen}
+          isVoiceActive={isVoiceActive}
+          onStartOrToggleVoice={onStartOrToggleVoice}
           textareaRef={promptTextareaRef}
         />
       </div>

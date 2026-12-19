@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useServices } from '../context/ServicesContext';
 import { streamManagerChat } from '../services/managerChatApi';
 import type { ChatImageAttachment, ChatMessage } from '../types/chat';
+import type { VoiceTurnSyncUpdate } from '../types/voice';
 import type { GoogleServiceId } from '../types/workspace';
 import { createChatSessionId } from '../utils/chatStreamParser';
 import type { RecordActionInput } from './useActivityHistory';
@@ -81,9 +82,9 @@ export function useManagerChat({
       targetSessionId: string;
       resetServerSession?: boolean;
       appendUserMessage: boolean;
-    }) => {
+    }): Promise<string | null> => {
       const trimmed = params.promptText.trim();
-      if (!trimmed && params.attachments.length === 0) return;
+      if (!trimmed && params.attachments.length === 0) return null;
 
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
@@ -147,6 +148,7 @@ export function useManagerChat({
       );
 
       let receivedDoneOrError = false;
+      let accumulatedAssistantText = '';
 
       try {
         await streamManagerChat(
@@ -292,6 +294,7 @@ export function useManagerChat({
                 }
               }
             } else if (event.type === 'text_delta') {
+              accumulatedAssistantText += event.text;
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
@@ -387,6 +390,7 @@ export function useManagerChat({
         }
         setIsStreaming(false);
       }
+      return accumulatedAssistantText.trim() || null;
     },
     [
       accessToken,
@@ -405,9 +409,9 @@ export function useManagerChat({
       promptText: string,
       attachments: ChatImageAttachment[] = [],
       focusedServices: GoogleServiceId[] = []
-    ) => {
+    ): Promise<string | null> => {
       const current = messagesRef.current;
-      await executeTurn({
+      return executeTurn({
         promptText,
         attachments,
         focusedServices,
@@ -420,6 +424,137 @@ export function useManagerChat({
     },
     [executeTurn, sessionId]
   );
+
+  /**
+   * Upserts a live voice exchange (spoken user turn + Manager spoken reply, steps,
+   * Action Cards, paused notices, and citations) directly into the active chat thread
+   * so voice-to-text continuity is completely seamless.
+   */
+  const syncVoiceTurn = useCallback((update: VoiceTurnSyncUpdate) => {
+    const userId = `voice_usr_${update.turnKey}`;
+    const assistantId = `voice_ast_${update.turnKey}`;
+    const nowIso = new Date().toISOString();
+
+    setMessages((prev) => {
+      const next = [...prev];
+
+      // 1. Upsert spoken user turn when user transcript is present
+      if (typeof update.userText === 'string' && update.userText.trim().length > 0) {
+        const userIdx = next.findIndex((m) => m.id === userId);
+        if (userIdx >= 0) {
+          next[userIdx] = { ...next[userIdx], content: update.userText };
+        } else {
+          const astIdx = next.findIndex((m) => m.id === assistantId);
+          const newUserMsg: ChatMessage = {
+            id: userId,
+            role: 'user',
+            content: update.userText,
+            createdAt: nowIso,
+          };
+          if (astIdx >= 0) {
+            next.splice(astIdx, 0, newUserMsg);
+          } else {
+            next.push(newUserMsg);
+          }
+        }
+      }
+
+      // 2. Upsert spoken assistant turn whenever Manager speaks or executes tools
+      const hasAssistantPayload =
+        update.assistantText !== undefined ||
+        update.isStreaming !== undefined ||
+        update.stepStart !== undefined ||
+        update.stepDone !== undefined ||
+        update.actionCard !== undefined ||
+        update.pausedNotice !== undefined ||
+        (update.citations && update.citations.length > 0) ||
+        update.groundingNotice !== undefined;
+
+      if (hasAssistantPayload) {
+        const astIdx = next.findIndex((m) => m.id === assistantId);
+        const existing: ChatMessage =
+          astIdx >= 0
+            ? next[astIdx]
+            : {
+                id: assistantId,
+                role: 'assistant',
+                content: '',
+                createdAt: nowIso,
+                thinkingMode: 'fast',
+                isStreaming: true,
+                orchestrationSteps: [],
+                pausedServices: [],
+                citations: [],
+                actionCards: [],
+              };
+
+        let updatedSteps = existing.orchestrationSteps ?? [];
+        if (update.stepStart) {
+          updatedSteps = [
+            ...updatedSteps.filter((s) => s.id !== update.stepStart!.id),
+            update.stepStart,
+          ];
+        }
+        if (update.stepDone) {
+          updatedSteps = updatedSteps.map((s) =>
+            s.id === update.stepDone!.stepId
+              ? {
+                  ...s,
+                  status: update.stepDone!.status,
+                  detail: update.stepDone!.detail ?? s.detail,
+                }
+              : s
+          );
+        }
+
+        let updatedCards = existing.actionCards ?? [];
+        if (update.actionCard && !updatedCards.some((c) => c.id === update.actionCard!.id)) {
+          updatedCards = [...updatedCards, update.actionCard];
+        }
+
+        let updatedPaused = existing.pausedServices ?? [];
+        if (
+          update.pausedNotice &&
+          !updatedPaused.some((p) => p.serviceId === update.pausedNotice!.serviceId)
+        ) {
+          updatedPaused = [...updatedPaused, update.pausedNotice];
+        }
+
+        let updatedCitations = existing.citations ?? [];
+        if (update.citations && update.citations.length > 0) {
+          const seen = new Set(updatedCitations.map((c) => c.url));
+          const merged = [...updatedCitations];
+          for (const cit of update.citations) {
+            if (!seen.has(cit.url)) {
+              seen.add(cit.url);
+              merged.push(cit);
+            }
+          }
+          updatedCitations = merged;
+        }
+
+        const updatedAssistant: ChatMessage = {
+          ...existing,
+          content: update.assistantText !== undefined ? update.assistantText : existing.content,
+          isStreaming:
+            update.isStreaming !== undefined ? update.isStreaming : existing.isStreaming,
+          orchestrationSteps: updatedSteps,
+          actionCards: updatedCards,
+          pausedServices: updatedPaused,
+          citations: updatedCitations,
+          groundingNotice: update.groundingNotice ?? existing.groundingNotice,
+        };
+
+        if (astIdx >= 0) {
+          next[astIdx] = updatedAssistant;
+        } else {
+          next.push(updatedAssistant);
+        }
+      }
+
+      return next;
+    });
+  }, []);
 
   const regenerateMessage = useCallback(
     async (assistantMessageId: string) => {
@@ -458,6 +593,7 @@ export function useManagerChat({
     messages,
     isStreaming,
     sendMessage,
+    syncVoiceTurn,
     stopStreaming,
     regenerateMessage,
     resetChat,

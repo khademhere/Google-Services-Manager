@@ -1,7 +1,9 @@
 import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { WebSocketServer } from 'ws';
 import type { GroundingCitation } from './src/types/chat';
 import type { GoogleServiceId } from './src/types/workspace';
 import { getGeminiClient } from './server/geminiClient';
@@ -20,6 +22,8 @@ import {
   parseStreamedFunctionArguments,
 } from './server/orchestrationTools';
 import { executeOrchestrationToolCall } from './server/workspaceExecutor';
+import { attachLiveVoiceWebSocket } from './server/liveSessionHandler';
+import { isAllowedWsOrigin } from './server/liveTools';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -700,7 +704,41 @@ async function createApp() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  const liveWss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+
+  liveWss.on('connection', (ws) => {
+    attachLiveVoiceWebSocket(ws);
+  });
+
+  httpServer.on('upgrade', (request, socket, head) => {
+    let pathname = '';
+    try {
+      const parsed = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+      pathname = parsed.pathname;
+    } catch {
+      socket.destroy();
+      return;
+    }
+
+    if (pathname !== '/api/live') {
+      return;
+    }
+
+    const origin = request.headers.origin;
+    const host = (request.headers['x-forwarded-host'] as string | undefined) || request.headers.host;
+    if (!isAllowedWsOrigin(origin, host)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    liveWss.handleUpgrade(request, socket, head, (ws) => {
+      liveWss.emit('connection', ws, request);
+    });
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Google Services Manager server running at http://0.0.0.0:${PORT}`);
   });
 }

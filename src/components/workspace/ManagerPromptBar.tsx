@@ -35,6 +35,9 @@ interface ManagerPromptBarProps {
   onStop: () => void;
   statusNotice: string | null;
   onDismissNotice: () => void;
+  isVoiceOpen?: boolean;
+  isVoiceActive?: boolean;
+  onStartOrToggleVoice?: () => void;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
 
@@ -55,12 +58,14 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
   onStop,
   statusNotice,
   onDismissNotice,
+  isVoiceOpen = false,
+  isVoiceActive = false,
+  onStartOrToggleVoice,
   textareaRef,
 }) => {
   const { services, enabledServiceIds } = useServices();
   const [isFocused, setIsFocused] = useState(false);
   const [isServicePickerOpen, setIsServicePickerOpen] = useState(false);
-  const [showVoiceTooltip, setShowVoiceTooltip] = useState(false);
 
   const pickerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -423,32 +428,41 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
               <ImagePlus className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
 
-            {/* Gemini Live Voice Button Placeholder (Ready for Prompt 5) */}
-            <div className="relative">
-              <button
-                type="button"
-                onMouseEnter={() => setShowVoiceTooltip(true)}
-                onMouseLeave={() => setShowVoiceTooltip(false)}
-                onFocus={() => setShowVoiceTooltip(true)}
-                onBlur={() => setShowVoiceTooltip(false)}
-                onClick={() => setShowVoiceTooltip((prev) => !prev)}
-                aria-label="Live Voice (Voice mode coming in Prompt 5)"
-                title="Voice mode coming in Prompt 5"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 text-xs font-medium whitespace-nowrap text-[var(--text-primary)] transition-colors duration-150 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:px-3.5"
-              >
-                <AudioLines className="h-4 w-4 shrink-0 text-[var(--gemini-mid)]" aria-hidden="true" />
-                <span className="hidden sm:inline">Voice</span>
-              </button>
-
-              {showVoiceTooltip && (
-                <div
-                  role="tooltip"
-                  className="animate-popover-enter pointer-events-none absolute bottom-11 right-0 z-40 whitespace-nowrap rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] shadow-[var(--shadow-popover)]"
-                >
-                  Voice mode coming in Prompt 5
-                </div>
-              )}
-            </div>
+            {/* Live Gemini Voice Entry Point: Talk to Manager */}
+            <button
+              type="button"
+              onClick={onStartOrToggleVoice}
+              aria-label={isVoiceOpen ? 'Open active voice session' : 'Talk to Manager'}
+              aria-pressed={isVoiceOpen}
+              title={
+                isVoiceActive
+                  ? 'Live Voice active — click to expand or minimize'
+                  : 'Talk to Manager (Gemini Live Voice)'
+              }
+              className={`group inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium whitespace-nowrap transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:px-3.5 ${
+                isVoiceOpen
+                  ? 'border-[#4285F4]/40 bg-gradient-to-r from-[#4285F4]/15 via-[#9B72CB]/15 to-[#D96570]/15 text-[var(--text-primary)] shadow-2xs'
+                  : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-primary)] hover:border-[#9B72CB]/45 hover:bg-[var(--surface-hover)]'
+              }`}
+            >
+              <span className="relative flex items-center justify-center">
+                <AudioLines
+                  className={`h-4 w-4 shrink-0 ${
+                    isVoiceOpen ? 'text-[#4285F4] dark:text-[#8AB4F8]' : 'text-[var(--gemini-mid)]'
+                  }`}
+                  aria-hidden="true"
+                />
+                {isVoiceActive && (
+                  <span
+                    aria-hidden="true"
+                    className="animate-soft-pulse absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[#34A853]"
+                  />
+                )}
+              </span>
+              <span className="hidden sm:inline">
+                {isVoiceOpen ? 'Live' : 'Talk to Manager'}
+              </span>
+            </button>
 
             {/* Send / Stop Morphing Button */}
             {isStreaming ? (

@@ -6,6 +6,7 @@
 import { useCallback, useState } from 'react';
 import { ServicesProvider, useServices } from './context/ServicesContext';
 import { useActivityHistory } from './hooks/useActivityHistory';
+import { useLiveVoiceSession } from './hooks/useLiveVoiceSession';
 import { useManagerChat } from './hooks/useManagerChat';
 import { useTheme } from './hooks/useTheme';
 import { useWorkspaceShell } from './hooks/useWorkspaceShell';
@@ -27,6 +28,8 @@ import { ConnectedServicesView } from './components/workspace/ConnectedServicesV
 import { ServicePeekDrawer } from './components/workspace/ServicePeekDrawer';
 import { RoutinesView } from './components/workspace/RoutinesView';
 import { ActivityLogView } from './components/workspace/ActivityLogView';
+import { GeminiLiveOverlay } from './components/voice/GeminiLiveOverlay';
+import { FloatingMiniVoiceBar } from './components/voice/FloatingMiniVoiceBar';
 
 function WorkspaceShellContent({
   shell,
@@ -75,6 +78,33 @@ function WorkspaceShellContent({
     highThinkingEnabled: shell.highThinkingEnabled,
     onChatActivity: handleChatActivity,
     onRecordAction: recordAction,
+  });
+
+  const handleVoiceActivity = useCallback(
+    (title: string, detail: string) => {
+      shell.appendActivity({
+        category: 'session',
+        title,
+        detail,
+      });
+    },
+    [shell.appendActivity]
+  );
+
+  const handleStandardVoiceSend = useCallback(
+    async (spokenText: string) => {
+      shell.navigateTo('home');
+      return chat.sendMessage(spokenText, [], shell.selectedPromptServices);
+    },
+    [chat, shell]
+  );
+
+  const voice = useLiveVoiceSession({
+    messages: chat.messages,
+    onSyncVoiceTurn: chat.syncVoiceTurn,
+    onSendStandardMessage: handleStandardVoiceSend,
+    onRecordAction: recordAction,
+    onVoiceActivity: handleVoiceActivity,
   });
 
   const handleRequestConfirmation = useCallback(
@@ -180,11 +210,12 @@ function WorkspaceShellContent({
   );
 
   const handleNewSession = useCallback(() => {
+    voice.endSession(true);
     chat.resetChat();
     setAttachments([]);
     setAttachmentError(null);
     shell.startNewSession();
-  }, [chat, shell]);
+  }, [chat, shell, voice]);
 
   const handleCommandAsPrompt = useCallback(
     (text: string) => {
@@ -218,6 +249,9 @@ function WorkspaceShellContent({
         onNewSession={handleNewSession}
         onOpenSettings={() => shell.setIsSettingsOpen(true)}
         onSubmitCommandAsPrompt={handleCommandAsPrompt}
+        isVoiceOpen={voice.isSessionOpen}
+        isVoiceActive={voice.isLiveActive}
+        onStartOrToggleVoice={voice.openOrToggleVoice}
       />
 
       {/* Main Shell Body: Collapsible Left Rail + Modular Workspace Viewport */}
@@ -262,6 +296,27 @@ function WorkspaceShellContent({
               promptFocusSignal={shell.promptFocusSignal}
               onRequestConfirmation={handleRequestConfirmation}
               onRecordActivity={recordAction}
+              isVoiceOpen={voice.isSessionOpen}
+              isVoiceActive={voice.isLiveActive}
+              miniVoiceBar={
+                voice.viewMode === 'mini' ? (
+                  <FloatingMiniVoiceBar
+                    mode={voice.mode}
+                    status={voice.status}
+                    actingServiceLabel={voice.actingServiceLabel}
+                    isMuted={voice.isMuted}
+                    latestCaption={voice.captions[voice.captions.length - 1]}
+                    inputLevelRef={voice.inputLevelRef}
+                    outputLevelRef={voice.outputLevelRef}
+                    placement="inline"
+                    onToggleMute={voice.toggleMute}
+                    onTriggerStandardDictation={voice.triggerStandardDictation}
+                    onExpand={voice.expandToOverlay}
+                    onEnd={() => voice.endSession(true)}
+                  />
+                ) : null
+              }
+              onStartOrToggleVoice={voice.openOrToggleVoice}
             />
           )}
 
@@ -279,6 +334,24 @@ function WorkspaceShellContent({
 
           {shell.activeView === 'activity' && (
             <ActivityLogView entries={shell.activityLog} />
+          )}
+
+          {/* Minimized Floating Mini Voice Bar centered inside main pane on non-Home tabs */}
+          {voice.viewMode === 'mini' && shell.activeView !== 'home' && (
+            <FloatingMiniVoiceBar
+              mode={voice.mode}
+              status={voice.status}
+              actingServiceLabel={voice.actingServiceLabel}
+              isMuted={voice.isMuted}
+              latestCaption={voice.captions[voice.captions.length - 1]}
+              inputLevelRef={voice.inputLevelRef}
+              outputLevelRef={voice.outputLevelRef}
+              placement="floating"
+              onToggleMute={voice.toggleMute}
+              onTriggerStandardDictation={voice.triggerStandardDictation}
+              onExpand={voice.expandToOverlay}
+              onEnd={() => voice.endSession(true)}
+            />
           )}
         </main>
       </div>
@@ -310,6 +383,39 @@ function WorkspaceShellContent({
         highThinkingEnabled={shell.highThinkingEnabled}
         onToggleHighThinking={() => shell.setHighThinkingEnabled((prev) => !prev)}
       />
+
+      {/* Full-Screen Gemini Live Voice Overlay */}
+      {voice.viewMode === 'overlay' && (
+        <GeminiLiveOverlay
+          mode={voice.mode}
+          status={voice.status}
+          actingServiceLabel={voice.actingServiceLabel}
+          isMuted={voice.isMuted}
+          captionsEnabled={voice.captionsEnabled}
+          captions={voice.captions}
+          voicePreset={voice.voicePreset}
+          fallbackNotice={voice.fallbackNotice}
+          micPermissionError={voice.micPermissionError}
+          standardSpeakReplies={voice.standardSpeakReplies}
+          standardInterimTranscript={voice.standardInterimTranscript}
+          inputLevelRef={voice.inputLevelRef}
+          outputLevelRef={voice.outputLevelRef}
+          onToggleMute={voice.toggleMute}
+          onToggleCaptions={() => voice.setCaptionsEnabled((prev) => !prev)}
+          onSelectVoicePreset={voice.setVoicePreset}
+          onToggleStandardSpeak={() => voice.setStandardSpeakReplies((prev) => !prev)}
+          onTriggerStandardDictation={voice.triggerStandardDictation}
+          onSwitchToStandardVoice={() =>
+            voice.activateStandardFallback(
+              'Switched to Standard Voice mode — tap the mic button to speak'
+            )
+          }
+          onRetryLive={() => void voice.startLiveSession()}
+          onDismissFallbackNotice={voice.dismissFallbackNotice}
+          onMinimize={voice.minimizeToMiniBar}
+          onEnd={() => voice.endSession(true)}
+        />
+      )}
     </div>
   );
 }
