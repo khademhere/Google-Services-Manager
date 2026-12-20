@@ -146,7 +146,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Gemini Live Voice Conversation"
-      className="animate-view-enter fixed inset-0 z-50 flex flex-col justify-between bg-[#0B101D]/90 text-white backdrop-blur-xl"
+      className="animate-voice-overlay-enter fixed inset-0 z-50 flex flex-col justify-between bg-[#0B101D]/90 text-white backdrop-blur-xl"
     >
       {/* Subtle Top Gemini Atmospheric Radial Tint */}
       <div

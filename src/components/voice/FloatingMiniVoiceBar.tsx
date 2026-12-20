@@ -48,10 +48,12 @@ export const FloatingMiniVoiceBar: React.FC<FloatingMiniVoiceBarProps> = ({
     return 'Voice Paused';
   })();
 
+  const isBarActive = status !== 'idle' && status !== 'error';
+
   const wrapperClass =
     placement === 'inline'
-      ? 'animate-popover-enter mx-auto mb-2.5 w-full max-w-[540px]'
-      : 'animate-popover-enter pointer-events-none absolute bottom-5 left-1/2 z-40 w-[calc(100%-32px)] max-w-[540px] -translate-x-1/2';
+      ? 'animate-voice-bar-enter mx-auto mb-2.5 w-full max-w-[540px]'
+      : 'animate-voice-bar-enter pointer-events-none absolute bottom-4 left-1/2 z-40 w-[calc(100%-24px)] max-w-[540px] -translate-x-1/2 sm:bottom-5 sm:w-[calc(100%-32px)]';
 
   return (
     <div
@@ -59,15 +61,18 @@ export const FloatingMiniVoiceBar: React.FC<FloatingMiniVoiceBarProps> = ({
       aria-label="Active voice session mini bar"
       className={wrapperClass}
     >
-      <div className="pointer-events-auto flex items-center justify-between gap-2.5 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-elevated)]/95 p-1.5 pl-3.5 shadow-[var(--shadow-popover)] backdrop-blur-xl">
+      <div
+        data-active={isBarActive}
+        className="gemini-active-ring gemini-active-glow pointer-events-auto flex items-center justify-between gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-elevated)]/95 p-1.5 pl-3 shadow-[var(--shadow-popover)] backdrop-blur-xl sm:gap-2.5 sm:pl-3.5"
+      >
         {/* Left: Audio-Reactive Mini Bars + Status & Latest Snippet */}
         <button
           type="button"
           onClick={onExpand}
           title="Expand Gemini Live view"
-          className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none"
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left transition-opacity active:opacity-80 focus-visible:outline-none sm:gap-3"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface-tonal)]">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-tonal)]">
             <MiniVoiceBars
               status={status}
               isMuted={isMuted}
@@ -112,7 +117,7 @@ export const FloatingMiniVoiceBar: React.FC<FloatingMiniVoiceBarProps> = ({
                   ? 'Unmute microphone'
                   : 'Mute microphone'
             }
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] ${
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-full transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] ${
               isMuted
                 ? 'bg-[#FCE8E6] text-[#C5221F] dark:bg-[#EA4335]/20 dark:text-[#F28B82]'
                 : 'bg-[var(--surface-tonal)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
@@ -130,7 +135,7 @@ export const FloatingMiniVoiceBar: React.FC<FloatingMiniVoiceBarProps> = ({
             onClick={onExpand}
             aria-label="Expand to full-screen voice overlay"
             title="Expand Live Voice"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-tonal)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-tonal)] text-[var(--text-secondary)] transition-all hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
           >
             <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -140,7 +145,7 @@ export const FloatingMiniVoiceBar: React.FC<FloatingMiniVoiceBarProps> = ({
             onClick={onEnd}
             aria-label="End voice session"
             title="End voice session"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#EA4335] px-3 text-xs font-medium text-white transition-colors hover:bg-[#D93025] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA4335]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#EA4335] px-3 text-xs font-medium text-white transition-all hover:bg-[#D93025] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA4335]"
           >
             <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">End</span>

@@ -52,17 +52,18 @@ export const RecentActivityDrawer: React.FC<RecentActivityDrawerProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Recent Activity"
-      className="fixed inset-0 z-50 flex justify-end"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-stretch sm:justify-end"
     >
       {/* Subtle scrim */}
       <div
         onClick={onClose}
-        className="absolute inset-0 bg-black/30 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-black/36"
       />
 
-      {/* Right-Side Slide-Over Drawer */}
-      <aside className="animate-drawer-right relative z-10 flex h-full w-full max-w-[400px] flex-col border-l border-[var(--border-hairline)] bg-[var(--surface-canvas)] shadow-2xl">
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-4">
+      {/* Mobile Bottom Sheet / Desktop Right Slide-Over Drawer */}
+      <aside className="animate-sheet-up sm:animate-drawer-right relative z-10 flex max-h-[86dvh] w-full flex-col rounded-t-[28px] border-t border-[var(--border-hairline)] bg-[var(--surface-canvas)] shadow-2xl sm:h-full sm:max-h-none sm:max-w-[400px] sm:rounded-l-[28px] sm:rounded-tr-none sm:border-l sm:border-t-0">
+        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[var(--border-strong)] sm:hidden" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-3.5 sm:py-4">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[var(--surface-tonal)] text-[var(--text-primary)]">
               <History className="h-4.5 w-4.5" aria-hidden="true" />

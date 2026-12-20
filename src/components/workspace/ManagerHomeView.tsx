@@ -17,6 +17,7 @@ import { SessionContextBar } from './SessionContextBar';
 interface ManagerHomeViewProps {
   messages: ChatMessage[];
   isStreaming: boolean;
+  activeRoutineName?: string | null;
   promptDraft: string;
   onPromptDraftChange: (value: string) => void;
   selectedPromptServices: GoogleServiceId[];
@@ -56,6 +57,7 @@ interface ManagerHomeViewProps {
 export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
   messages,
   isStreaming,
+  activeRoutineName = null,
   promptDraft,
   onPromptDraftChange,
   selectedPromptServices,
@@ -211,6 +213,23 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
                     onInspectService={onInspectService}
                   />
                 )}
+                {activeRoutineName && isStreaming && (
+                  <div
+                    role="status"
+                    data-active="true"
+                    className="gemini-active-ring gemini-active-glow animate-popover-enter mb-4 flex items-center justify-between gap-3 rounded-2xl border border-transparent bg-[var(--surface-elevated)] px-4 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <GeminiSparkleIcon size={16} animated idSuffix="active-routine" className="shrink-0" />
+                      <span className="truncate font-display text-xs font-medium text-[var(--text-primary)]">
+                        Running routine: {activeRoutineName}
+                      </span>
+                    </div>
+                    <span className="thinking-shimmer-text shrink-0 text-[11px] font-medium">
+                      Coordinating services...
+                    </span>
+                  </div>
+                )}
                 <ChatThread
                   messages={messages}
                   isStreaming={isStreaming}
@@ -243,13 +262,14 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
                 {/* 4 Clean Google-Style Starter Suggestion Cards (Send Immediately on Click) */}
                 <section aria-label="Suggested workspace starters" className="mt-7 sm:mt-12">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {STARTER_PROMPTS.map((starter) => (
+                    {STARTER_PROMPTS.map((starter, index) => (
                       <button
                         key={starter.id}
                         type="button"
                         disabled={isStreaming}
                         onClick={() => onSendStarter(starter)}
-                        className="group flex flex-col justify-between rounded-[22px] border border-[var(--border-hairline)] bg-[var(--surface-tonal)] p-4 text-left transition-all duration-200 ease-[var(--ease-m3-emphasized)] hover:-translate-y-0.5 hover:bg-[var(--surface-elevated)] hover:shadow-[var(--shadow-card-hover)] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:p-4.5"
+                        style={{ animationDelay: `${index * 45}ms` }}
+                        className="animate-card-enter group flex flex-col justify-between rounded-[22px] border border-[var(--border-hairline)] bg-[var(--surface-tonal)] p-4 text-left transition-all duration-200 ease-[var(--ease-m3-emphasized)] hover:-translate-y-0.5 hover:bg-[var(--surface-elevated)] hover:shadow-[var(--shadow-card-hover)] active:scale-[0.985] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:p-4.5"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <h2 className="font-display text-[15px] font-medium leading-snug text-[var(--text-primary)]">
@@ -289,17 +309,17 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
           </div>
         </div>
 
-        {/* Floating Scroll-to-Latest Button cleanly pinned above the prompt bar */}
+        {/* Floating Jump-to-Latest Button cleanly pinned above the prompt bar */}
         {hasConversation && isUserScrolledUp && (
           <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
             <button
               type="button"
               onClick={scrollToLatest}
-              aria-label="Scroll to latest message"
-              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-[var(--shadow-popover)] transition-colors hover:bg-[var(--surface-tonal)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
+              aria-label="Jump to latest message"
+              className="animate-popover-enter pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-4 text-xs font-medium whitespace-nowrap text-[var(--text-primary)] shadow-[var(--shadow-popover)] transition-all duration-150 hover:bg-[var(--surface-tonal)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
             >
-              <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Latest</span>
+              <ArrowDown className="h-3.5 w-3.5 text-[var(--google-blue)]" aria-hidden="true" />
+              <span>Jump to latest</span>
             </button>
           </div>
         )}

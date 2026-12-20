@@ -104,6 +104,14 @@ export function useWorkspaceShell() {
     setPeekServiceId(null);
   }, []);
 
+  const focusPromptBar = useCallback(() => {
+    setIsMobileDrawerOpen(false);
+    setIsAppsLauncherOpen(false);
+    setIsAccountMenuOpen(false);
+    setActiveView('home');
+    setPromptFocusSignal((n) => n + 1);
+  }, []);
+
   const askManagerAboutService = useCallback(
     (serviceId: GoogleServiceId) => {
       const service = GOOGLE_SERVICES.find((s) => s.id === serviceId);
@@ -190,6 +198,7 @@ export function useWorkspaceShell() {
     navigateTo,
     openServicePeek,
     closeServicePeek,
+    focusPromptBar,
     askManagerAboutService,
     startNewSession,
     togglePromptServiceChip,

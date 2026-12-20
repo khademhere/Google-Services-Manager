@@ -199,12 +199,12 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
         {attachments.length > 0 && (
           <div
             aria-label="Attached images"
-            className="mb-2.5 flex flex-wrap items-center gap-2.5 px-1.5 pt-0.5"
+            className="workspace-scroll mb-2.5 flex items-center gap-2 overflow-x-auto px-1.5 pt-0.5 sm:flex-wrap sm:overflow-visible"
           >
             {attachments.map((img) => (
               <div
                 key={img.id}
-                className="group relative flex items-center gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-1.5 pr-7 shadow-2xs"
+                className="group relative flex shrink-0 items-center gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-1.5 pr-7 shadow-2xs"
               >
                 <img
                   src={img.previewUrl}
@@ -286,7 +286,7 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
                   ? 'High Thinking ON — deeper planning with reasoning trace. Click for Fast mode.'
                   : 'Fast mode ON — quicker replies. Click for High Thinking.'
               }
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:px-3 ${
                 highThinkingEnabled
                   ? 'bg-[var(--surface-active-pill)] text-[var(--text-on-active-pill)]'
                   : 'border border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
@@ -295,7 +295,8 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
               {highThinkingEnabled ? (
                 <>
                   <Brain className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>High Thinking</span>
+                  <span className="hidden sm:inline">High Thinking</span>
+                  <span className="sm:hidden">Thinking</span>
                 </>
               ) : (
                 <>
@@ -347,7 +348,7 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
                 <div
                   role="dialog"
                   aria-label="Tag active Google services for this message"
-                  className="animate-popover-enter absolute bottom-10 left-0 z-40 w-[272px] rounded-[22px] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-2 shadow-[var(--shadow-popover)]"
+                  className="animate-sheet-up sm:animate-popover-enter fixed inset-x-3 bottom-24 z-50 mx-auto max-w-[340px] rounded-[24px] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-2 shadow-[var(--shadow-popover)] sm:absolute sm:inset-auto sm:bottom-10 sm:left-0 sm:mx-0 sm:w-[272px] sm:rounded-[22px]"
                 >
                   <div className="flex items-center justify-between px-2.5 py-1.5">
                     <span className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -411,7 +412,7 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
             </div>
           </div>
 
-          {/* Right Action Controls: Attach Image, Voice Placeholder, Send/Stop */}
+          {/* Right Action Controls: Attach Image, Live Voice, Send/Stop */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <button
               type="button"
@@ -423,7 +424,7 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
                   : 'Attach image for analysis (or drag & drop / Ctrl+V)'
               }
               aria-label="Attach image"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-secondary)] transition-all duration-150 hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:h-9 sm:w-9"
             >
               <ImagePlus className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
@@ -439,7 +440,7 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
                   ? 'Live Voice active — click to expand or minimize'
                   : 'Talk to Manager (Gemini Live Voice)'
               }
-              className={`group inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium whitespace-nowrap transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:px-3.5 ${
+              className={`group inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-medium whitespace-nowrap transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:h-9 sm:px-3.5 ${
                 isVoiceOpen
                   ? 'border-[#4285F4]/40 bg-gradient-to-r from-[#4285F4]/15 via-[#9B72CB]/15 to-[#D96570]/15 text-[var(--text-primary)] shadow-2xs'
                   : 'border-[var(--border-hairline)] bg-[var(--surface-elevated)] text-[var(--text-primary)] hover:border-[#9B72CB]/45 hover:bg-[var(--surface-hover)]'
@@ -471,7 +472,7 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
                 onClick={onStop}
                 aria-label="Stop generating"
                 title="Stop generating"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--text-primary)] text-[var(--surface-canvas)] transition-transform duration-150 hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--text-primary)] text-[var(--surface-canvas)] transition-transform duration-150 hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:h-9 sm:w-9"
               >
                 <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               </button>
@@ -482,7 +483,7 @@ export const ManagerPromptBar: React.FC<ManagerPromptBarProps> = ({
                 disabled={!canSend}
                 aria-label="Send message"
                 title="Send message (Enter)"
-                className={`inline-flex h-9 w-9 items-center justify-center rounded-full transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] ${
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] sm:h-9 sm:w-9 ${
                   canSend
                     ? 'bg-[var(--google-blue)] text-white hover:opacity-90 active:scale-95 dark:text-[#041E49]'
                     : 'cursor-not-allowed bg-[var(--surface-hover)] text-[var(--text-muted)] opacity-70'

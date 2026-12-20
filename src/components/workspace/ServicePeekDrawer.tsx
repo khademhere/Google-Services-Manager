@@ -92,7 +92,7 @@ export const ServicePeekDrawer: React.FC<ServicePeekDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-stretch sm:justify-end"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
@@ -102,20 +102,23 @@ export const ServicePeekDrawer: React.FC<ServicePeekDrawerProps> = ({
     >
       {/* Backdrop Scrim */}
       <div
-        className="fixed inset-0 bg-black/32 transition-opacity"
+        className="fixed inset-0 bg-black/36 transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Right Slide-Over Material 3 Sheet */}
+      {/* Mobile Bottom Sheet / Desktop Right Slide-Over Material 3 Sheet */}
       <aside
         role="dialog"
         aria-modal="true"
         aria-labelledby="service-peek-title"
-        className="animate-drawer-right relative z-10 flex h-full w-full max-w-[440px] flex-col border-l border-[var(--border-hairline)] bg-[var(--surface-canvas)] shadow-2xl sm:rounded-l-[28px]"
+        className="animate-sheet-up sm:animate-drawer-right relative z-10 flex max-h-[88dvh] w-full flex-col rounded-t-[28px] border-t border-[var(--border-hairline)] bg-[var(--surface-canvas)] shadow-2xl sm:h-full sm:max-h-none sm:max-w-[440px] sm:rounded-l-[28px] sm:rounded-tr-none sm:border-l sm:border-t-0"
       >
+        {/* Mobile Drag Handle Cue */}
+        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[var(--border-strong)] sm:hidden" aria-hidden="true" />
+
         {/* Drawer Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-6 pb-5 pt-6">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-5 pb-4 pt-3.5 sm:px-6 sm:pb-5 sm:pt-6">
           <div className="flex min-w-0 items-center gap-3.5">
             <span
               className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${service.tintBg}`}
@@ -291,8 +294,8 @@ export const ServicePeekDrawer: React.FC<ServicePeekDrawerProps> = ({
                     key={row}
                     className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-tonal)] p-3.5"
                   >
-                    <div className="skeleton-shimmer h-3.5 w-3/4 rounded-full" />
-                    <div className="skeleton-shimmer mt-2 h-2.5 w-1/2 rounded-full" />
+                    <div className="gemini-shimmer h-3.5 w-3/4 rounded-full" />
+                    <div className="gemini-shimmer mt-2 h-2.5 w-1/2 rounded-full" />
                   </div>
                 ))}
               </div>

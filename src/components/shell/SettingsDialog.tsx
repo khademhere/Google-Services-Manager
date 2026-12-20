@@ -11,6 +11,7 @@ interface SettingsDialogProps {
   onToggleRail: () => void;
   highThinkingEnabled: boolean;
   onToggleHighThinking: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({
@@ -22,6 +23,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   onToggleRail,
   highThinkingEnabled,
   onToggleHighThinking,
+  onOpenShortcuts,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -47,7 +49,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="workspace-settings-title"
-        className="animate-popover-enter w-full max-w-[500px] rounded-[28px] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 shadow-[var(--shadow-popover)]"
+        className="animate-modal-enter w-full max-w-[500px] rounded-[28px] border border-[var(--border-hairline)] bg-[var(--surface-elevated)] p-6 shadow-[var(--shadow-popover)]"
       >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--border-hairline)]">
           <div>
@@ -184,15 +186,37 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
 
           {/* Keyboard Shortcuts Reference */}
           <div className="rounded-2xl bg-[var(--surface-tonal)] p-3.5">
-            <div className="mb-2 flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
-              <Keyboard className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
-              <span>Keyboard Shortcuts</span>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
+                <Keyboard className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+                <span>Keyboard Shortcuts</span>
+              </div>
+              {onOpenShortcuts && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenShortcuts();
+                  }}
+                  className="rounded-full bg-[var(--surface-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--google-blue-strong)] transition-colors hover:bg-[var(--surface-hover)] dark:text-[var(--google-blue)]"
+                >
+                  View all (?)
+                </button>
+              )}
             </div>
-            <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-              <span>Focus command &amp; service jump bar</span>
-              <kbd className="rounded-md border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
-                Ctrl + K
-              </kbd>
+            <div className="space-y-1.5 text-xs text-[var(--text-secondary)]">
+              <div className="flex items-center justify-between">
+                <span>Open Command Palette</span>
+                <kbd className="rounded-md border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                  Ctrl + K
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Focus Manager prompt bar</span>
+                <kbd className="rounded-md border border-[var(--border-hairline)] bg-[var(--surface-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                  /
+                </kbd>
+              </div>
             </div>
           </div>
         </div>

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ServicesProvider, useServices } from './context/ServicesContext';
 import { useActivityHistory } from './hooks/useActivityHistory';
 import { useLiveVoiceSession } from './hooks/useLiveVoiceSession';
@@ -17,6 +17,7 @@ import {
   CLIENT_MAX_IMAGES,
   readFileAsImageAttachment,
 } from './utils/chatStreamParser';
+import { shouldIgnoreGlobalShortcut } from './utils/commandPalette';
 import {
   ActionConfirmationModal,
   type PendingConfirmationRequest,
@@ -24,6 +25,8 @@ import {
 import { TopAppBar } from './components/shell/TopAppBar';
 import { NavigationRail } from './components/shell/NavigationRail';
 import { SettingsDialog } from './components/shell/SettingsDialog';
+import { CommandPaletteModal } from './components/shell/CommandPaletteModal';
+import { KeyboardShortcutsModal } from './components/shell/KeyboardShortcutsModal';
 import { ManagerHomeView } from './components/workspace/ManagerHomeView';
 import { ConnectedServicesView } from './components/workspace/ConnectedServicesView';
 import { ServicePeekDrawer } from './components/workspace/ServicePeekDrawer';
@@ -47,6 +50,8 @@ function WorkspaceShellContent({
     useState<PendingConfirmationRequest | null>(null);
   const [isConfirmSubmitting, setIsConfirmSubmitting] = useState<boolean>(false);
   const [isRecentActivityOpen, setIsRecentActivityOpen] = useState<boolean>(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
 
   const {
     routines,
@@ -316,6 +321,103 @@ function WorkspaceShellContent({
     [chat, shell]
   );
 
+  // Global Power-User Keyboard Shortcuts (strictly ignored when typing inside editable inputs)
+  useEffect(() => {
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      const keyLower = event.key.toLowerCase();
+      const hasModifier = event.ctrlKey || event.metaKey;
+
+      // Ctrl+K / Cmd+K toggles Command Palette from anywhere
+      if (hasModifier && keyLower === 'k') {
+        event.preventDefault();
+        setIsShortcutsOpen(false);
+        shell.setIsAppsLauncherOpen(false);
+        shell.setIsAccountMenuOpen(false);
+        setIsCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      // Esc dismisses active modals/drawers in clean priority order
+      if (event.key === 'Escape') {
+        if (isCommandPaletteOpen) {
+          event.preventDefault();
+          setIsCommandPaletteOpen(false);
+          return;
+        }
+        if (isShortcutsOpen) {
+          event.preventDefault();
+          setIsShortcutsOpen(false);
+          return;
+        }
+        if (isRecentActivityOpen) {
+          event.preventDefault();
+          setIsRecentActivityOpen(false);
+          return;
+        }
+        if (shell.isSettingsOpen) {
+          event.preventDefault();
+          shell.setIsSettingsOpen(false);
+          return;
+        }
+        if (shell.peekServiceId) {
+          event.preventDefault();
+          shell.closeServicePeek();
+          return;
+        }
+        return;
+      }
+
+      // Do not trigger global shortcuts while typing in inputs/textareas or inside open modals
+      if (
+        shouldIgnoreGlobalShortcut(event.target as HTMLElement | null) ||
+        isCommandPaletteOpen ||
+        Boolean(pendingConfirmation)
+      ) {
+        return;
+      }
+
+      // Ctrl+Shift+N / Cmd+Shift+N: New Session
+      if (hasModifier && event.shiftKey && keyLower === 'n') {
+        event.preventDefault();
+        handleNewSession();
+        return;
+      }
+
+      // Ctrl+Shift+V / Cmd+Shift+V: Launch / Toggle Live Voice Mode
+      if (hasModifier && event.shiftKey && keyLower === 'v') {
+        event.preventDefault();
+        voice.openOrToggleVoice();
+        return;
+      }
+
+      // Single-key shortcuts (no Ctrl/Meta/Alt held)
+      if (!hasModifier && !event.altKey) {
+        if (event.key === '/') {
+          event.preventDefault();
+          setIsShortcutsOpen(false);
+          shell.focusPromptBar();
+          return;
+        }
+        if (event.key === '?') {
+          event.preventDefault();
+          setIsShortcutsOpen((prev) => !prev);
+          return;
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [
+    handleNewSession,
+    isCommandPaletteOpen,
+    isRecentActivityOpen,
+    isShortcutsOpen,
+    pendingConfirmation,
+    shell,
+    voice,
+  ]);
+
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)] transition-colors duration-200">
       {/* Google Workspace Style Top App Bar */}
@@ -331,9 +433,11 @@ function WorkspaceShellContent({
         onSetAccountMenuOpen={shell.setIsAccountMenuOpen}
         onNavigate={shell.navigateTo}
         onInspectService={shell.openServicePeek}
-        onNewSession={handleNewSession}
         onOpenSettings={() => shell.setIsSettingsOpen(true)}
-        onSubmitCommandAsPrompt={handleCommandAsPrompt}
+        onOpenCommandPalette={() => {
+          setIsShortcutsOpen(false);
+          setIsCommandPaletteOpen(true);
+        }}
         isVoiceOpen={voice.isSessionOpen}
         isVoiceActive={voice.isLiveActive}
         onStartOrToggleVoice={voice.openOrToggleVoice}
@@ -369,6 +473,7 @@ function WorkspaceShellContent({
             <ManagerHomeView
               messages={chat.messages}
               isStreaming={chat.isStreaming}
+              activeRoutineName={chat.activeRoutineName}
               promptDraft={shell.promptDraft}
               onPromptDraftChange={shell.setPromptDraft}
               selectedPromptServices={shell.selectedPromptServices}
@@ -424,6 +529,7 @@ function WorkspaceShellContent({
             <RoutinesView
               routines={routines}
               isRunningTurn={chat.isStreaming}
+              activeRoutineName={chat.activeRoutineName}
               onRunRoutine={handleRunRoutine}
               onCreateRoutine={createRoutine}
               onUpdateRoutine={updateRoutine}
@@ -496,6 +602,37 @@ function WorkspaceShellContent({
         onToggleRail={shell.toggleRailCollapsed}
         highThinkingEnabled={shell.highThinkingEnabled}
         onToggleHighThinking={() => shell.setHighThinkingEnabled((prev) => !prev)}
+        onOpenShortcuts={() => setIsShortcutsOpen(true)}
+      />
+
+      {/* Global Floating Command Palette (Ctrl+K / Cmd+K) */}
+      <CommandPaletteModal
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        activeView={shell.activeView}
+        theme={theme}
+        highThinkingEnabled={shell.highThinkingEnabled}
+        isVoiceOpen={voice.isSessionOpen}
+        routines={routines}
+        sessions={chat.sessions}
+        activeSessionId={chat.sessionId}
+        onNavigate={shell.navigateTo}
+        onInspectService={shell.openServicePeek}
+        onRunRoutine={handleRunRoutine}
+        onSelectSession={handleSelectSession}
+        onNewSession={handleNewSession}
+        onToggleTheme={toggleTheme}
+        onToggleHighThinking={() => shell.setHighThinkingEnabled((prev) => !prev)}
+        onStartOrToggleVoice={voice.openOrToggleVoice}
+        onOpenSettings={() => shell.setIsSettingsOpen(true)}
+        onOpenShortcuts={() => setIsShortcutsOpen(true)}
+        onAskManager={handleCommandAsPrompt}
+      />
+
+      {/* Compact Keyboard Shortcuts Reference Modal (?) */}
+      <KeyboardShortcutsModal
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
       />
 
       {/* Full-Screen Gemini Live Voice Overlay */}

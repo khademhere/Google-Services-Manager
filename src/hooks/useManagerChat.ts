@@ -114,6 +114,7 @@ export function useManagerChat({
   const [sessions, setSessions] = useState<ChatSessionRecord[]>(initialStore.sessions);
   const [activeSessionId, setActiveSessionId] = useState<string>(initialStore.activeSessionId);
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
+  const [activeRoutineName, setActiveRoutineName] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const sessionsRef = useRef<ChatSessionRecord[]>(sessions);
@@ -209,6 +210,7 @@ export function useManagerChat({
       abortControllerRef.current = null;
     }
     setIsStreaming(false);
+    setActiveRoutineName(null);
     const currentId = activeSessionIdRef.current;
     updateSessionMessages(currentId, (prev) =>
       prev.map((msg) =>
@@ -233,6 +235,7 @@ export function useManagerChat({
       abortControllerRef.current = null;
     }
     setIsStreaming(false);
+    setActiveRoutineName(null);
     // Keep non-empty past sessions in Recent Sessions, and switch to a fresh thread
     const fresh = createEmptySessionRecord();
     setSessions((prev) => {
@@ -354,6 +357,7 @@ export function useManagerChat({
         { pinnedServices: validFocused }
       );
       setIsStreaming(true);
+      setActiveRoutineName(params.routineName ?? null);
 
       // Compute clean session title for Activity Log attribution
       const existingSess = sessionsRef.current.find((s) => s.id === params.targetSessionId);
@@ -641,6 +645,7 @@ export function useManagerChat({
           abortControllerRef.current = null;
         }
         setIsStreaming(false);
+        setActiveRoutineName(null);
       }
       return accumulatedAssistantText.trim() || null;
     },
@@ -918,6 +923,7 @@ export function useManagerChat({
     sessions,
     messages,
     isStreaming,
+    activeRoutineName,
     sessionContextSnapshot,
     sendMessage,
     runRoutine,

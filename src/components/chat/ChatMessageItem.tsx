@@ -156,11 +156,12 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
           isStreaming={message.isStreaming}
         />
 
-        {/* Waiting shimmer before first text token arrives (Fast mode without tool steps yet) */}
+        {/* Waiting Gemini shimmer before first text token arrives (Fast mode without tool steps yet) */}
         {showTypingSkeleton && (
           <div className="space-y-2.5 py-1.5" aria-label="Generating response">
-            <div className="skeleton-shimmer h-3.5 w-3/4 rounded-full" />
-            <div className="skeleton-shimmer h-3.5 w-1/2 rounded-full" />
+            <div className="gemini-shimmer h-3.5 w-3/4 rounded-full" />
+            <div className="gemini-shimmer h-3.5 w-1/2 rounded-full" />
+            <div className="gemini-shimmer h-3.5 w-2/5 rounded-full" />
           </div>
         )}
 

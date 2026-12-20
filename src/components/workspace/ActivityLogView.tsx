@@ -325,7 +325,7 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({
                 </div>
 
                 <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-[24px] border border-[var(--border-hairline)] bg-[var(--surface-tonal)]">
-                  {group.entries.map((entry) => {
+                  {group.entries.map((entry, idx) => {
                     const statusBadge = getStatusBadge(entry.status);
                     const sourceMeta = getSourceMeta(entry.source);
                     const SourceIcon = sourceMeta.Icon;
@@ -337,7 +337,8 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({
                     return (
                       <div
                         key={entry.id}
-                        className="flex flex-col justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--surface-elevated)]/70 sm:flex-row sm:items-center sm:px-5"
+                        style={{ animationDelay: `${Math.min(idx * 25, 180)}ms` }}
+                        className="animate-card-enter flex flex-col justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--surface-elevated)]/70 sm:flex-row sm:items-center sm:px-5"
                       >
                         <div className="flex min-w-0 items-start gap-3">
                           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-canvas)]">

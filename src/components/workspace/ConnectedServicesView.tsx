@@ -367,7 +367,7 @@ export const ConnectedServicesView: React.FC<ConnectedServicesViewProps> = ({
                       {isLoading ? (
                         <div
                           aria-label={`Loading ${service.name} summary`}
-                          className="skeleton-shimmer h-3.5 w-4/5 rounded-full"
+                          className="gemini-shimmer h-3.5 w-4/5 rounded-full"
                         />
                       ) : enabled && summary?.status === 'rate_limited' ? (
                         <button

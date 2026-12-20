@@ -18,6 +18,7 @@ import { RoutineEditorModal } from './RoutineEditorModal';
 interface RoutinesViewProps {
   routines: SmartRoutine[];
   isRunningTurn: boolean;
+  activeRoutineName?: string | null;
   onRunRoutine: (routine: SmartRoutine) => void;
   onCreateRoutine: (draft: RoutineDraftInput) => void;
   onUpdateRoutine: (routineId: string, draft: RoutineDraftInput) => void;
@@ -35,6 +36,7 @@ function formatLastRun(iso?: string): string | null {
 export const RoutinesView: React.FC<RoutinesViewProps> = ({
   routines,
   isRunningTurn,
+  activeRoutineName = null,
   onRunRoutine,
   onCreateRoutine,
   onUpdateRoutine,
@@ -109,7 +111,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
         {/* Routines Card Grid */}
         {routines.length > 0 ? (
           <div className="mt-7 grid grid-cols-1 gap-4 md:grid-cols-2">
-            {routines.map((routine) => {
+            {routines.map((routine, index) => {
               const pausedInRoutine = routine.serviceIds.filter(
                 (id) => !enabledServiceIds.includes(id)
               );
@@ -118,14 +120,24 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
               );
               const lastRun = formatLastRun(routine.lastRunAt);
               const isConfirmingDelete = confirmDeleteId === routine.id;
+              const isThisRoutineRunning =
+                isRunningTurn &&
+                Boolean(activeRoutineName) &&
+                activeRoutineName?.toLowerCase() === routine.name.toLowerCase();
 
               return (
                 <article
                   key={routine.id}
-                  className="flex flex-col justify-between rounded-[24px] border border-[var(--border-hairline)] bg-[var(--surface-tonal)] p-5 transition-all duration-150 hover:bg-[var(--surface-elevated)] hover:shadow-[var(--shadow-card-hover)]"
+                  data-active={isThisRoutineRunning}
+                  style={{ animationDelay: `${Math.min(index * 45, 220)}ms` }}
+                  className={`animate-card-enter gemini-active-ring gemini-active-glow flex flex-col justify-between rounded-[24px] border p-5 transition-all duration-200 ease-[var(--ease-m3-emphasized)] hover:-translate-y-0.5 hover:bg-[var(--surface-elevated)] hover:shadow-[var(--shadow-card-hover)] ${
+                    isThisRoutineRunning
+                      ? 'border-transparent bg-[var(--surface-elevated)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--surface-tonal)]'
+                  }`}
                 >
                   <div>
-                    {/* Top Row: Voice/Text Trigger Chip & Last Run */}
+                    {/* Top Row: Voice/Text Trigger Chip & Last Run / Active State */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span
                         title="Say or type this phrase to run the routine automatically"
@@ -135,12 +147,16 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                         <span>&ldquo;{routine.triggerPhrase}&rdquo;</span>
                       </span>
 
-                      {lastRun && (
+                      {isThisRoutineRunning ? (
+                        <span className="thinking-shimmer-text inline-flex items-center gap-1 text-[11px] font-semibold">
+                          Running now...
+                        </span>
+                      ) : lastRun ? (
                         <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
                           <Clock className="h-3 w-3" aria-hidden="true" />
                           <span>Last run {lastRun}</span>
                         </span>
-                      )}
+                      ) : null}
                     </div>
 
                     {/* Title & Description */}

@@ -29,12 +29,14 @@ export const ThinkingProcessCard: React.FC<ThinkingProcessCardProps> = ({
   return (
     <div className="mb-3 max-w-full">
       <div
-        className={`overflow-hidden rounded-[20px] border transition-colors duration-200 ${
+        data-active={isThinking}
+        className={`gemini-active-ring gemini-active-glow rounded-[20px] border transition-all duration-200 ${
           isThinking
-            ? 'border-[var(--google-blue)]/30 bg-[var(--surface-tonal)]'
+            ? 'border-transparent bg-[var(--surface-tonal)]'
             : 'border-[var(--border-hairline)] bg-[var(--surface-tonal)]/75'
         }`}
       >
+        <div className="overflow-hidden rounded-[inherit]">
         <button
           type="button"
           onClick={() => {
@@ -102,6 +104,7 @@ export const ThinkingProcessCard: React.FC<ThinkingProcessCardProps> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
