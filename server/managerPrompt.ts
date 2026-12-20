@@ -26,6 +26,13 @@ export const VALID_SERVICE_IDS = new Set<GoogleServiceId>(
   SERVER_SERVICE_CATALOG.map((svc) => svc.id)
 );
 
+export interface PromptSavedRoutine {
+  name: string;
+  triggerPhrase: string;
+  serviceIds: GoogleServiceId[];
+  instructions: string;
+}
+
 export interface ManagerSystemPromptOptions {
   activeServices: GoogleServiceId[];
   focusedServices: GoogleServiceId[];
@@ -34,6 +41,8 @@ export interface ManagerSystemPromptOptions {
   hasImages: boolean;
   highThinking: boolean;
   currentDateIso?: string;
+  savedRoutines?: PromptSavedRoutine[];
+  sessionContextSummary?: string;
 }
 
 /**
@@ -89,6 +98,29 @@ export function buildManagerSystemInstruction(options: ManagerSystemPromptOption
     ? 'Reasoning mode: High Thinking is ON — synthesize multi-service dependencies, timing buffers, and coordinated tool execution order.'
     : 'Reasoning mode: Fast mode is ON — execute only the essential tools and give a crisp, scannable summary.';
 
+  const routinesBlock =
+    options.savedRoutines && options.savedRoutines.length > 0
+      ? [
+          '',
+          '### Saved Smart Routines (On-Demand Trigger Library)',
+          'If the user asks to run one of these saved routines by name or trigger phrase, execute its workflow across the listed active services while cleanly skipping any paused service without failing the rest of the routine:',
+          ...options.savedRoutines.slice(0, 12).map(
+            (r) =>
+              `- **${r.name}** (trigger: "${r.triggerPhrase}"; services: ${
+                r.serviceIds.join(', ') || 'auto'
+              }): ${r.instructions.slice(0, 240)}`
+          ),
+        ].join('\n')
+      : '';
+
+  const sessionContextBlock = options.sessionContextSummary?.trim()
+    ? [
+        '',
+        '### Active Session Context',
+        `Maintain seamless continuity with these pinned services and items referenced earlier in this thread: ${options.sessionContextSummary.trim()}`,
+      ].join('\n')
+    : '';
+
   return [
     'You are **Google Services Manager**, an active, executive-grade AI orchestrator built into a unified Google Workspace experience.',
     dateLine,
@@ -105,6 +137,8 @@ export function buildManagerSystemInstruction(options: ManagerSystemPromptOption
     '',
     '### Turn Focus Context',
     focusedText,
+    sessionContextBlock,
+    routinesBlock,
     '',
     '### Multi-Service Tool Orchestration Rules',
     '- You have live **Google Search** grounding plus specialized orchestration tools for all 13 Google services (`search_google_maps`, `calendar_schedule_or_check`, `meet_create_space`, `gmail_search_or_draft`, `chat_list_or_draft_message`, `contacts_search`, `workspace_file_search_or_draft`, `keep_create_note`, `tasks_list_or_create`, and `report_paused_service`).',

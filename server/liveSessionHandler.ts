@@ -8,7 +8,7 @@ import {
 import type { WebSocket } from 'ws';
 import type { GoogleServiceId } from '../src/types/workspace';
 import { getGeminiClient, getGeminiLiveClient } from './geminiClient';
-import { VALID_SERVICE_IDS } from './managerPrompt';
+import { VALID_SERVICE_IDS, type PromptSavedRoutine } from './managerPrompt';
 import {
   buildRunningStepForTool,
   extractSearchCitationsFromSteps,
@@ -33,6 +33,8 @@ interface ClientStartMessage {
   workspaceConnected?: boolean;
   userDisplayName?: string;
   recentHistory?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  savedRoutines?: unknown[];
+  sessionContextSummary?: string;
   accessToken?: string | null;
 }
 
@@ -46,6 +48,8 @@ interface ClientContextUpdateMessage {
   type: 'context_update';
   activeServices?: string[];
   workspaceConnected?: boolean;
+  savedRoutines?: unknown[];
+  sessionContextSummary?: string;
   accessToken?: string | null;
 }
 
@@ -73,6 +77,30 @@ function sanitizeServiceIds(raw: unknown): GoogleServiceId[] {
     (id): id is GoogleServiceId =>
       typeof id === 'string' && VALID_SERVICE_IDS.has(id as GoogleServiceId)
   );
+}
+
+function sanitizeSavedRoutines(raw: unknown): PromptSavedRoutine[] {
+  if (!Array.isArray(raw)) return [];
+  const result: PromptSavedRoutine[] = [];
+  for (const item of raw.slice(0, 15)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 80) : '';
+    const triggerPhrase =
+      typeof obj.triggerPhrase === 'string' ? obj.triggerPhrase.trim().slice(0, 80) : '';
+    const instructions =
+      typeof obj.instructions === 'string' ? obj.instructions.trim().slice(0, 600) : '';
+    const serviceIds = sanitizeServiceIds(obj.serviceIds);
+    if (name && instructions) {
+      result.push({
+        name,
+        triggerPhrase: triggerPhrase || name,
+        serviceIds,
+        instructions,
+      });
+    }
+  }
+  return result;
 }
 
 function sendJson(ws: WebSocket, payload: Record<string, unknown>): void {
@@ -192,6 +220,8 @@ export function attachLiveVoiceWebSocket(ws: WebSocket): void {
   let accessToken: string | null = null;
   let userDisplayName: string | undefined;
   let recentHistory: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+  let savedRoutines: PromptSavedRoutine[] = [];
+  let sessionContextSummary: string | undefined;
 
   const clearIdleTimer = () => {
     if (idleTimer) {
@@ -410,6 +440,12 @@ export function attachLiveVoiceWebSocket(ws: WebSocket): void {
           .slice(-6)
       : [];
 
+    savedRoutines = sanitizeSavedRoutines(msg.savedRoutines);
+    sessionContextSummary =
+      typeof msg.sessionContextSummary === 'string' && msg.sessionContextSummary.trim()
+        ? msg.sessionContextSummary.trim().slice(0, 600)
+        : undefined;
+
     const voiceName = resolveVoiceName(msg.voiceName);
     const systemInstruction = buildLiveManagerSystemInstruction({
       activeServices,
@@ -417,6 +453,8 @@ export function attachLiveVoiceWebSocket(ws: WebSocket): void {
       userDisplayName,
       currentDateIso: new Date().toISOString(),
       recentHistory,
+      savedRoutines,
+      sessionContextSummary,
     });
 
     try {
@@ -562,6 +600,16 @@ export function attachLiveVoiceWebSocket(ws: WebSocket): void {
             : null;
       }
 
+      if (Array.isArray(parsed.savedRoutines)) {
+        savedRoutines = sanitizeSavedRoutines(parsed.savedRoutines);
+      }
+      if (parsed.sessionContextSummary !== undefined) {
+        sessionContextSummary =
+          typeof parsed.sessionContextSummary === 'string' && parsed.sessionContextSummary.trim()
+            ? parsed.sessionContextSummary.trim().slice(0, 600)
+            : undefined;
+      }
+
       // Dynamically update system instructions mid-session when supported by the SDK
       if (liveSession) {
         const updatedInstruction = buildLiveManagerSystemInstruction({
@@ -570,6 +618,8 @@ export function attachLiveVoiceWebSocket(ws: WebSocket): void {
           userDisplayName,
           currentDateIso: new Date().toISOString(),
           recentHistory,
+          savedRoutines,
+          sessionContextSummary,
         });
         const maybeContextSession = liveSession as Session & {
           sendContextUpdate?: (params: { systemInstruction: string }) => void;

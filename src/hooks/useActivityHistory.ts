@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ActivityHistoryEntry } from '../types/chat';
+import type { ActivityHistoryEntry, ActivitySource, ActivityStatus } from '../types/chat';
+import { safeWriteStorageJson } from '../utils/workspaceContext';
 
 const ACTIVITY_HISTORY_STORAGE_KEY = 'gsm_activity_history_v1';
-const MAX_HISTORY_ENTRIES = 100;
+const MAX_HISTORY_ENTRIES = 200;
 
 function loadInitialActivityHistory(): ActivityHistoryEntry[] {
   if (typeof window === 'undefined') return [];
@@ -10,7 +11,18 @@ function loadInitialActivityHistory(): ActivityHistoryEntry[] {
     const raw = window.localStorage.getItem(ACTIVITY_HISTORY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ActivityHistoryEntry[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is ActivityHistoryEntry =>
+          Boolean(
+            item &&
+              typeof item === 'object' &&
+              typeof item.id === 'string' &&
+              typeof item.actionLabel === 'string'
+          )
+      )
+      .slice(0, MAX_HISTORY_ENTRIES);
   } catch {
     return [];
   }
@@ -19,15 +31,18 @@ function loadInitialActivityHistory(): ActivityHistoryEntry[] {
 export interface RecordActionInput {
   serviceId: ActivityHistoryEntry['serviceId'];
   actionLabel: string;
-  status: ActivityHistoryEntry['status'];
+  status: ActivityStatus;
   detail: string;
   url?: string;
+  source?: ActivitySource;
+  sessionId?: string;
+  sessionTitle?: string;
+  routineName?: string;
 }
 
 /**
- * Lightweight structured `activityHistory` hook recording every executed or staged
- * Google Services Manager action so Prompt 6's Activity Log & Routines views can
- * consume it cleanly without refactoring.
+ * Persistent structured `activityHistory` hook capturing every action triggered via
+ * Text Chat, Live Voice, or Smart Routines with safe localStorage quota handling.
  */
 export function useActivityHistory(
   onMirrorToShell?: (entry: ActivityHistoryEntry) => void
@@ -37,14 +52,12 @@ export function useActivityHistory(
   );
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        ACTIVITY_HISTORY_STORAGE_KEY,
-        JSON.stringify(activityHistory.slice(0, MAX_HISTORY_ENTRIES))
-      );
-    } catch {
-      // Ignore storage quota restrictions
-    }
+    if (typeof window === 'undefined') return;
+    const bounded = activityHistory.slice(0, MAX_HISTORY_ENTRIES);
+    safeWriteStorageJson(window.localStorage, ACTIVITY_HISTORY_STORAGE_KEY, bounded, [
+      (list) => list.slice(0, 80),
+      (list) => list.slice(0, 30),
+    ]);
   }, [activityHistory]);
 
   const recordAction = useCallback(
@@ -57,6 +70,10 @@ export function useActivityHistory(
         status: input.status,
         detail: input.detail,
         url: input.url,
+        source: input.source ?? 'chat',
+        sessionId: input.sessionId,
+        sessionTitle: input.sessionTitle,
+        routineName: input.routineName,
       };
       setActivityHistory((prev) => [entry, ...prev].slice(0, MAX_HISTORY_ENTRIES));
       onMirrorToShell?.(entry);

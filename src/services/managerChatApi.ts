@@ -14,6 +14,13 @@ export interface ManagerChatRequestPayload {
   resetSession?: boolean;
   history: Array<{ role: 'user' | 'assistant'; text: string }>;
   accessToken?: string | null;
+  savedRoutines?: Array<{
+    name: string;
+    triggerPhrase: string;
+    serviceIds: GoogleServiceId[];
+    instructions: string;
+  }>;
+  sessionContextSummary?: string;
 }
 
 export async function streamManagerChat(
@@ -47,6 +54,8 @@ export async function streamManagerChat(
       highThinking: payload.highThinking,
       resetSession: Boolean(payload.resetSession),
       history: payload.history,
+      savedRoutines: payload.savedRoutines,
+      sessionContextSummary: payload.sessionContextSummary,
     }),
     signal,
   });

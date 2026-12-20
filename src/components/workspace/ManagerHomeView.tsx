@@ -1,12 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUpRight, ImagePlus } from 'lucide-react';
 import { STARTER_PROMPTS } from '../../data/googleServices';
-import type { ChatImageAttachment, ChatMessage, ManagerActionCard } from '../../types/chat';
+import type {
+  ChatImageAttachment,
+  ChatMessage,
+  ManagerActionCard,
+  SessionContextSnapshot,
+} from '../../types/chat';
 import type { GoogleServiceId, StarterPromptCard } from '../../types/workspace';
 import type { PendingConfirmationRequest } from '../chat/ActionConfirmationModal';
 import { ChatThread } from '../chat/ChatThread';
 import { GeminiSparkleIcon, GoogleServiceIcon } from '../icons/GoogleServiceIcons';
 import { ManagerPromptBar } from './ManagerPromptBar';
+import { SessionContextBar } from './SessionContextBar';
 
 interface ManagerHomeViewProps {
   messages: ChatMessage[];
@@ -42,6 +48,9 @@ interface ManagerHomeViewProps {
   isVoiceActive?: boolean;
   miniVoiceBar?: React.ReactNode;
   onStartOrToggleVoice?: () => void;
+  sessionTitle?: string;
+  sessionContext?: SessionContextSnapshot;
+  onInspectService?: (serviceId: GoogleServiceId) => void;
 }
 
 export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
@@ -72,6 +81,9 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
   isVoiceActive = false,
   miniVoiceBar,
   onStartOrToggleVoice,
+  sessionTitle = 'New Session',
+  sessionContext,
+  onInspectService,
 }) => {
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -191,14 +203,23 @@ export const ManagerHomeView: React.FC<ManagerHomeViewProps> = ({
         >
           <div className="mx-auto flex max-w-[820px] flex-col">
             {hasConversation ? (
-              <ChatThread
-                messages={messages}
-                isStreaming={isStreaming}
-                onRegenerate={onRegenerateMessage}
-                onRequestConfirmation={onRequestConfirmation}
-                onRecordActivity={onRecordActivity}
-                renderActionCard={renderActionCard}
-              />
+              <>
+                {sessionContext && (
+                  <SessionContextBar
+                    sessionTitle={sessionTitle}
+                    snapshot={sessionContext}
+                    onInspectService={onInspectService}
+                  />
+                )}
+                <ChatThread
+                  messages={messages}
+                  isStreaming={isStreaming}
+                  onRegenerate={onRegenerateMessage}
+                  onRequestConfirmation={onRequestConfirmation}
+                  onRecordActivity={onRecordActivity}
+                  renderActionCard={renderActionCard}
+                />
+              </>
             ) : (
               <>
                 {/* Centered Gemini-Style Welcome Header */}

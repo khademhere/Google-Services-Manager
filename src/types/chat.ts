@@ -97,18 +97,63 @@ export interface ManagerActionCard {
   payload: Record<string, unknown>;
 }
 
+export type ActivitySource = 'chat' | 'voice' | 'routine';
+
+export type ActivityStatus = 'completed' | 'draft' | 'pending' | 'paused' | 'error';
+
 /**
- * Structured activity history record emitted for every executed/staged Manager action.
- * Exported cleanly so Prompt 6's Activity Log & Routines views can consume it directly.
+ * Structured activity history record emitted for every executed/staged Manager action
+ * across Text Chat, Live Voice, and Smart Routines.
  */
 export interface ActivityHistoryEntry {
   id: string;
   timestamp: string;
   serviceId: GoogleServiceId | 'search';
   actionLabel: string;
-  status: 'completed' | 'draft' | 'paused' | 'error';
+  status: ActivityStatus;
   detail: string;
   url?: string;
+  source?: ActivitySource;
+  sessionId?: string;
+  sessionTitle?: string;
+  routineName?: string;
+}
+
+export interface SmartRoutine {
+  id: string;
+  name: string;
+  description: string;
+  triggerPhrase: string;
+  serviceIds: GoogleServiceId[];
+  instructions: string;
+  isStarter?: boolean;
+  lastRunAt?: string;
+  updatedAt: string;
+}
+
+export interface ChatSessionRecord {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatMessage[];
+  pinnedServices: GoogleServiceId[];
+  isCustomTitle?: boolean;
+}
+
+export interface SessionContextItem {
+  id: string;
+  serviceId: GoogleServiceId | 'search';
+  title: string;
+  statusLabel: string;
+  url?: string;
+}
+
+export interface SessionContextSnapshot {
+  pinnedServices: GoogleServiceId[];
+  touchedServices: GoogleServiceId[];
+  recentItems: SessionContextItem[];
+  compactSummary: string;
 }
 
 export interface ChatMessage {

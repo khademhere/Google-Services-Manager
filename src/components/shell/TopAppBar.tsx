@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
+  History,
   Menu,
   Moon,
   Search,
@@ -46,6 +47,9 @@ interface TopAppBarProps {
   isVoiceOpen?: boolean;
   isVoiceActive?: boolean;
   onStartOrToggleVoice?: () => void;
+  isRecentActivityOpen?: boolean;
+  recentActivityCount?: number;
+  onToggleRecentActivity?: () => void;
 }
 
 export const TopAppBar: React.FC<TopAppBarProps> = ({
@@ -66,6 +70,9 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
   isVoiceOpen = false,
   isVoiceActive = false,
   onStartOrToggleVoice,
+  isRecentActivityOpen = false,
+  recentActivityCount = 0,
+  onToggleRecentActivity,
 }) => {
   const { services, activeCount, totalCount, isWorkspaceConnected, user } = useServices();
 
@@ -377,6 +384,34 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             />
           )}
         </button>
+
+        {/* Compact Recent Activity Drawer Button */}
+        {onToggleRecentActivity && (
+          <button
+            type="button"
+            onClick={() => {
+              onSetAppsLauncherOpen(false);
+              onSetAccountMenuOpen(false);
+              onToggleRecentActivity();
+            }}
+            aria-label="Open recent activity"
+            aria-expanded={isRecentActivityOpen}
+            title="Recent activity"
+            className={`relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)] ${
+              isRecentActivityOpen
+                ? 'bg-[var(--surface-active-pill)] text-[var(--text-on-active-pill)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--surface-tonal)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <History className="h-[19px] w-[19px]" aria-hidden="true" />
+            {recentActivityCount > 0 && !isRecentActivityOpen && (
+              <span
+                aria-hidden="true"
+                className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--google-blue)]"
+              />
+            )}
+          </button>
+        )}
 
         {/* Light / Dark Theme Toggle */}
         <button

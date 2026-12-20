@@ -7,6 +7,7 @@ import type {
   OrchestrationStep,
   OrchestrationStepStatus,
   PausedServiceNotice,
+  SmartRoutine,
 } from '../types/chat';
 import {
   DEFAULT_VOICE_PRESET,
@@ -81,6 +82,10 @@ function loadSavedVoicePreset(): VoicePresetId {
 
 interface UseLiveVoiceSessionOptions {
   messages: ChatMessage[];
+  routines?: SmartRoutine[];
+  sessionContextSummary?: string;
+  activeSessionId?: string;
+  activeSessionTitle?: string;
   onSyncVoiceTurn: (update: VoiceTurnSyncUpdate) => void;
   onSendStandardMessage: (promptText: string) => Promise<string | null>;
   onRecordAction?: (input: RecordActionInput) => void;
@@ -89,6 +94,10 @@ interface UseLiveVoiceSessionOptions {
 
 export function useLiveVoiceSession({
   messages,
+  routines = [],
+  sessionContextSummary = '',
+  activeSessionId,
+  activeSessionTitle,
   onSyncVoiceTurn,
   onSendStandardMessage,
   onRecordAction,
@@ -153,6 +162,14 @@ export function useLiveVoiceSession({
   userDisplayNameRef.current = user?.displayName ?? undefined;
   const messagesRef = useRef<ChatMessage[]>(messages);
   messagesRef.current = messages;
+  const routinesRef = useRef<SmartRoutine[]>(routines);
+  routinesRef.current = routines;
+  const sessionContextSummaryRef = useRef<string>(sessionContextSummary);
+  sessionContextSummaryRef.current = sessionContextSummary;
+  const activeSessionIdRef = useRef<string | undefined>(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
+  const activeSessionTitleRef = useRef<string | undefined>(activeSessionTitle);
+  activeSessionTitleRef.current = activeSessionTitle;
 
   // Current live voice turn accumulators (synced directly into Manager Home chat thread)
   const currentTurnRef = useRef<{
@@ -678,6 +695,13 @@ export function useLiveVoiceSession({
           .slice(-6)
           .map((m) => ({ role: m.role, text: m.content }));
 
+        const compactRoutines = routinesRef.current.slice(0, 12).map((r) => ({
+          name: r.name,
+          triggerPhrase: r.triggerPhrase,
+          serviceIds: r.serviceIds,
+          instructions: r.instructions,
+        }));
+
         ws.send(
           JSON.stringify({
             type: 'start',
@@ -686,6 +710,8 @@ export function useLiveVoiceSession({
             workspaceConnected: workspaceConnectedRef.current,
             userDisplayName: userDisplayNameRef.current,
             recentHistory,
+            savedRoutines: compactRoutines,
+            sessionContextSummary: sessionContextSummaryRef.current || undefined,
             accessToken: accessTokenRef.current,
           })
         );
@@ -801,11 +827,16 @@ export function useLiveVoiceSession({
             status:
               card.status === 'done' || card.status === 'found'
                 ? 'completed'
-                : card.status === 'error'
-                  ? 'error'
-                  : 'draft',
+                : card.status === 'pending'
+                  ? 'pending'
+                  : card.status === 'error'
+                    ? 'error'
+                    : 'draft',
             detail: card.subtitle || `Prepared ${card.serviceId} card via Live Voice`,
             url: card.deepLinkUrl,
+            source: 'voice',
+            sessionId: activeSessionIdRef.current,
+            sessionTitle: activeSessionTitleRef.current,
           });
         } else if (msgType === 'paused_service' && msg.notice && typeof msg.notice === 'object') {
           const notice = msg.notice as PausedServiceNotice;
@@ -820,6 +851,9 @@ export function useLiveVoiceSession({
             actionLabel: `${notice.serviceName} Paused`,
             status: 'paused',
             detail: notice.reason,
+            source: 'voice',
+            sessionId: activeSessionIdRef.current,
+            sessionTitle: activeSessionTitleRef.current,
           });
         } else if (msgType === 'citations' && Array.isArray(msg.citations)) {
           const turn = ensureCurrentTurn();
@@ -918,7 +952,7 @@ export function useLiveVoiceSession({
     ]
   );
 
-  // Sync mid-session service toggles or Workspace sign-in live to the active WS session
+  // Sync mid-session service toggles, routines, or Workspace sign-in live to the active WS session
   useEffect(() => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN || mode !== 'live') return;
@@ -928,13 +962,20 @@ export function useLiveVoiceSession({
           type: 'context_update',
           activeServices: enabledServiceIds,
           workspaceConnected: isWorkspaceConnected,
+          savedRoutines: routines.slice(0, 12).map((r) => ({
+            name: r.name,
+            triggerPhrase: r.triggerPhrase,
+            serviceIds: r.serviceIds,
+            instructions: r.instructions,
+          })),
+          sessionContextSummary: sessionContextSummary || undefined,
           accessToken,
         })
       );
     } catch {
       // Ignore send errors
     }
-  }, [enabledServiceIds, isWorkspaceConnected, accessToken, mode]);
+  }, [enabledServiceIds, isWorkspaceConnected, accessToken, mode, routines, sessionContextSummary]);
 
   // Clean up mic, audio contexts, timers, and WS on unmount
   useEffect(() => {

@@ -3,14 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ServicesProvider, useServices } from './context/ServicesContext';
 import { useActivityHistory } from './hooks/useActivityHistory';
 import { useLiveVoiceSession } from './hooks/useLiveVoiceSession';
 import { useManagerChat } from './hooks/useManagerChat';
+import { useSmartRoutines } from './hooks/useSmartRoutines';
 import { useTheme } from './hooks/useTheme';
 import { useWorkspaceShell } from './hooks/useWorkspaceShell';
-import type { ActivityHistoryEntry, ChatImageAttachment } from './types/chat';
+import type { ActivityHistoryEntry, ChatImageAttachment, SmartRoutine } from './types/chat';
 import type { GoogleServiceId, StarterPromptCard } from './types/workspace';
 import {
   CLIENT_MAX_IMAGES,
@@ -28,6 +29,7 @@ import { ConnectedServicesView } from './components/workspace/ConnectedServicesV
 import { ServicePeekDrawer } from './components/workspace/ServicePeekDrawer';
 import { RoutinesView } from './components/workspace/RoutinesView';
 import { ActivityLogView } from './components/workspace/ActivityLogView';
+import { RecentActivityDrawer } from './components/workspace/RecentActivityDrawer';
 import { GeminiLiveOverlay } from './components/voice/GeminiLiveOverlay';
 import { FloatingMiniVoiceBar } from './components/voice/FloatingMiniVoiceBar';
 
@@ -44,6 +46,16 @@ function WorkspaceShellContent({
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmationRequest | null>(null);
   const [isConfirmSubmitting, setIsConfirmSubmitting] = useState<boolean>(false);
+  const [isRecentActivityOpen, setIsRecentActivityOpen] = useState<boolean>(false);
+
+  const {
+    routines,
+    createRoutine,
+    updateRoutine,
+    deleteRoutine,
+    markRoutineRun,
+    restoreStarterRoutines,
+  } = useSmartRoutines();
 
   const mirrorActivityToShell = useCallback(
     (entry: ActivityHistoryEntry) => {
@@ -60,7 +72,11 @@ function WorkspaceShellContent({
     [shell.appendActivity]
   );
 
-  const { recordAction } = useActivityHistory(mirrorActivityToShell);
+  const {
+    activityHistory: activityEntries,
+    recordAction,
+    clearActivityHistory,
+  } = useActivityHistory(mirrorActivityToShell);
 
   const handleChatActivity = useCallback(
     (title: string, detail: string, serviceIds?: StarterPromptCard['serviceIds']) => {
@@ -74,11 +90,26 @@ function WorkspaceShellContent({
     [shell.appendActivity]
   );
 
+  const handleRoutineTriggered = useCallback(
+    (routine: SmartRoutine) => {
+      markRoutineRun(routine.id);
+    },
+    [markRoutineRun]
+  );
+
   const chat = useManagerChat({
     highThinkingEnabled: shell.highThinkingEnabled,
+    routines,
+    pinnedServices: shell.selectedPromptServices,
+    onRoutineTriggered: handleRoutineTriggered,
     onChatActivity: handleChatActivity,
     onRecordAction: recordAction,
   });
+
+  const existingSessionIds = useMemo(
+    () => new Set(chat.sessions.map((s) => s.id)),
+    [chat.sessions]
+  );
 
   const handleVoiceActivity = useCallback(
     (title: string, detail: string) => {
@@ -94,18 +125,72 @@ function WorkspaceShellContent({
   const handleStandardVoiceSend = useCallback(
     async (spokenText: string) => {
       shell.navigateTo('home');
-      return chat.sendMessage(spokenText, [], shell.selectedPromptServices);
+      return chat.sendMessage(spokenText, [], shell.selectedPromptServices, {
+        source: 'voice',
+      });
     },
     [chat, shell]
   );
 
   const voice = useLiveVoiceSession({
     messages: chat.messages,
+    routines,
+    sessionContextSummary: chat.sessionContextSnapshot.compactSummary,
+    activeSessionId: chat.sessionId,
+    activeSessionTitle: chat.activeSession.title,
     onSyncVoiceTurn: chat.syncVoiceTurn,
     onSendStandardMessage: handleStandardVoiceSend,
     onRecordAction: recordAction,
     onVoiceActivity: handleVoiceActivity,
   });
+
+  const handleRecordCardActivity = useCallback(
+    (entry: {
+      serviceId: GoogleServiceId;
+      actionLabel: string;
+      status: 'completed' | 'draft' | 'paused' | 'error';
+      detail: string;
+      url?: string;
+    }) => {
+      recordAction({
+        ...entry,
+        source: 'chat',
+        sessionId: chat.sessionId,
+        sessionTitle: chat.activeSession.title,
+      });
+    },
+    [chat.activeSession.title, chat.sessionId, recordAction]
+  );
+
+  const handleRunRoutine = useCallback(
+    (routine: SmartRoutine) => {
+      shell.setPromptDraft('');
+      shell.setStagedSubmissionNotice(null);
+      shell.navigateTo('home');
+      setAttachments([]);
+      setAttachmentError(null);
+      void chat.runRoutine(routine);
+    },
+    [chat, shell]
+  );
+
+  const handleSelectSession = useCallback(
+    (sessionId: string) => {
+      chat.selectSession(sessionId);
+      shell.navigateTo('home');
+    },
+    [chat, shell]
+  );
+
+  const handleViewInChat = useCallback(
+    (sessionId?: string) => {
+      if (sessionId) {
+        chat.selectSession(sessionId);
+      }
+      shell.navigateTo('home');
+    },
+    [chat, shell]
+  );
 
   const handleRequestConfirmation = useCallback(
     (request: PendingConfirmationRequest) => {
@@ -252,6 +337,9 @@ function WorkspaceShellContent({
         isVoiceOpen={voice.isSessionOpen}
         isVoiceActive={voice.isLiveActive}
         onStartOrToggleVoice={voice.openOrToggleVoice}
+        isRecentActivityOpen={isRecentActivityOpen}
+        recentActivityCount={activityEntries.length}
+        onToggleRecentActivity={() => setIsRecentActivityOpen((prev) => !prev)}
       />
 
       {/* Main Shell Body: Collapsible Left Rail + Modular Workspace Viewport */}
@@ -262,8 +350,13 @@ function WorkspaceShellContent({
           isMobileOpen={shell.isMobileDrawerOpen}
           connectedCount={activeCount}
           totalCount={totalCount}
+          sessions={chat.sessions}
+          activeSessionId={chat.sessionId}
           onNavigate={shell.navigateTo}
           onNewSession={handleNewSession}
+          onSelectSession={handleSelectSession}
+          onRenameSession={chat.renameSession}
+          onDeleteSession={chat.deleteSession}
           onOpenSettings={() => shell.setIsSettingsOpen(true)}
           onCloseMobile={() => shell.setIsMobileDrawerOpen(false)}
         />
@@ -295,7 +388,10 @@ function WorkspaceShellContent({
               onSendStarter={handleSendStarter}
               promptFocusSignal={shell.promptFocusSignal}
               onRequestConfirmation={handleRequestConfirmation}
-              onRecordActivity={recordAction}
+              onRecordActivity={handleRecordCardActivity}
+              sessionTitle={chat.activeSession.title}
+              sessionContext={chat.sessionContextSnapshot}
+              onInspectService={shell.openServicePeek}
               isVoiceOpen={voice.isSessionOpen}
               isVoiceActive={voice.isLiveActive}
               miniVoiceBar={
@@ -326,14 +422,23 @@ function WorkspaceShellContent({
 
           {shell.activeView === 'routines' && (
             <RoutinesView
-              routines={shell.routines}
-              onToggleRoutine={shell.toggleRoutine}
-              onJumpHome={() => shell.navigateTo('home')}
+              routines={routines}
+              isRunningTurn={chat.isStreaming}
+              onRunRoutine={handleRunRoutine}
+              onCreateRoutine={createRoutine}
+              onUpdateRoutine={updateRoutine}
+              onDeleteRoutine={deleteRoutine}
+              onRestoreStarters={restoreStarterRoutines}
             />
           )}
 
           {shell.activeView === 'activity' && (
-            <ActivityLogView entries={shell.activityLog} />
+            <ActivityLogView
+              entries={activityEntries}
+              existingSessionIds={existingSessionIds}
+              onViewInChat={handleViewInChat}
+              onClearLog={clearActivityHistory}
+            />
           )}
 
           {/* Minimized Floating Mini Voice Bar centered inside main pane on non-Home tabs */}
@@ -361,6 +466,15 @@ function WorkspaceShellContent({
         serviceId={shell.peekServiceId}
         onClose={shell.closeServicePeek}
         onAskManager={shell.askManagerAboutService}
+      />
+
+      {/* Compact Recent Activity Quick Slide-Over Drawer */}
+      <RecentActivityDrawer
+        isOpen={isRecentActivityOpen}
+        entries={activityEntries}
+        onClose={() => setIsRecentActivityOpen(false)}
+        onViewInChat={handleViewInChat}
+        onOpenFullLog={() => shell.navigateTo('activity')}
       />
 
       {/* Material 3 Action Confirmation Dialog (Mandatory before Workspace Writes) */}

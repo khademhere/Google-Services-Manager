@@ -261,6 +261,8 @@ async function createApp() {
         hasImages: data.images.length > 0,
         highThinking: data.highThinking,
         currentDateIso: new Date().toISOString(),
+        savedRoutines: data.savedRoutines,
+        sessionContextSummary: data.sessionContextSummary,
       });
 
       const generationConfig = data.highThinking

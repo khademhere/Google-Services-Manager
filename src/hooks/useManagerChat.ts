@@ -1,20 +1,103 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useServices } from '../context/ServicesContext';
 import { streamManagerChat } from '../services/managerChatApi';
-import type { ChatImageAttachment, ChatMessage } from '../types/chat';
+import type {
+  ActivitySource,
+  ChatImageAttachment,
+  ChatMessage,
+  ChatSessionRecord,
+  SmartRoutine,
+} from '../types/chat';
 import type { VoiceTurnSyncUpdate } from '../types/voice';
 import type { GoogleServiceId } from '../types/workspace';
 import { createChatSessionId } from '../utils/chatStreamParser';
+import {
+  buildRoutineExecutionPlan,
+  buildSessionContextSnapshot,
+  generateSessionTitle,
+  matchRoutineFromUserText,
+  safeWriteStorageJson,
+  sanitizeSessionsForStorage,
+} from '../utils/workspaceContext';
 import type { RecordActionInput } from './useActivityHistory';
+
+const SESSIONS_STORAGE_KEY = 'gsm_chat_sessions_v1';
+const ACTIVE_SESSION_STORAGE_KEY = 'gsm_active_session_id_v1';
+
+function createEmptySessionRecord(id?: string): ChatSessionRecord {
+  const nowIso = new Date().toISOString();
+  return {
+    id: id || createChatSessionId(),
+    title: 'New Session',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    messages: [],
+    pinnedServices: [],
+    isCustomTitle: false,
+  };
+}
+
+function loadInitialSessions(): {
+  sessions: ChatSessionRecord[];
+  activeSessionId: string;
+} {
+  if (typeof window === 'undefined') {
+    const initial = createEmptySessionRecord();
+    return { sessions: [initial], activeSessionId: initial.id };
+  }
+  try {
+    const raw = window.localStorage.getItem(SESSIONS_STORAGE_KEY);
+    const savedActiveId = window.localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const valid = parsed.filter(
+          (item): item is ChatSessionRecord =>
+            Boolean(
+              item &&
+                typeof item === 'object' &&
+                typeof item.id === 'string' &&
+                Array.isArray(item.messages)
+            )
+        );
+        if (valid.length > 0) {
+          const activeId =
+            savedActiveId && valid.some((s) => s.id === savedActiveId)
+              ? savedActiveId
+              : valid[0].id;
+          return { sessions: valid, activeSessionId: activeId };
+        }
+      }
+    }
+  } catch {
+    // Fall back to fresh session cleanly
+  }
+
+  const initial = createEmptySessionRecord();
+  return { sessions: [initial], activeSessionId: initial.id };
+}
 
 interface UseManagerChatOptions {
   highThinkingEnabled: boolean;
+  routines?: SmartRoutine[];
+  pinnedServices?: GoogleServiceId[];
+  onRoutineTriggered?: (routine: SmartRoutine, skippedServices: GoogleServiceId[]) => void;
   onChatActivity?: (title: string, detail: string, serviceIds?: GoogleServiceId[]) => void;
   onRecordAction?: (input: RecordActionInput) => void;
 }
 
+export interface SendMessageOptions {
+  source?: ActivitySource;
+  routineName?: string;
+  displayUserText?: string;
+  skipAutoRoutineMatch?: boolean;
+}
+
 export function useManagerChat({
   highThinkingEnabled,
+  routines = [],
+  pinnedServices = [],
+  onRoutineTriggered,
   onChatActivity,
   onRecordAction,
 }: UseManagerChatOptions) {
@@ -27,11 +110,28 @@ export function useManagerChat({
     refreshServiceSummary,
   } = useServices();
 
-  const [sessionId, setSessionId] = useState<string>(() => createChatSessionId());
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const initialStore = useMemo(() => loadInitialSessions(), []);
+  const [sessions, setSessions] = useState<ChatSessionRecord[]>(initialStore.sessions);
+  const [activeSessionId, setActiveSessionId] = useState<string>(initialStore.activeSessionId);
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const sessionsRef = useRef<ChatSessionRecord[]>(sessions);
+  sessionsRef.current = sessions;
+  const activeSessionIdRef = useRef<string>(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
+  const routinesRef = useRef<SmartRoutine[]>(routines);
+  routinesRef.current = routines;
+
+  const activeSession = useMemo<ChatSessionRecord>(() => {
+    return (
+      sessions.find((s) => s.id === activeSessionId) ??
+      sessions[0] ??
+      createEmptySessionRecord(activeSessionId)
+    );
+  }, [sessions, activeSessionId]);
+
+  const messages = activeSession.messages;
   const messagesRef = useRef<ChatMessage[]>(messages);
   messagesRef.current = messages;
 
@@ -39,13 +139,78 @@ export function useManagerChat({
     return services.filter((s) => enabledServiceIds.includes(s.id)).map((s) => s.id);
   }, [services, enabledServiceIds]);
 
+  const sessionContextSnapshot = useMemo(
+    () =>
+      buildSessionContextSnapshot(
+        messages,
+        pinnedServices.length > 0 ? pinnedServices : activeSession.pinnedServices
+      ),
+    [messages, pinnedServices, activeSession.pinnedServices]
+  );
+  const sessionContextRef = useRef(sessionContextSnapshot);
+  sessionContextRef.current = sessionContextSnapshot;
+
+  // Persist sessions safely in localStorage whenever sessions or activeSessionId change
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sanitized = sanitizeSessionsForStorage(sessions, 25);
+    safeWriteStorageJson(window.localStorage, SESSIONS_STORAGE_KEY, sanitized, [
+      (list) => sanitizeSessionsForStorage(list, 12),
+      (list) => sanitizeSessionsForStorage(list, 5),
+      (list) => list.slice(0, 2).map((s) => ({ ...s, messages: s.messages.slice(-20) })),
+    ]);
+    try {
+      window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, activeSessionId);
+    } catch {
+      // Ignore quota restriction on tiny key
+    }
+  }, [sessions, activeSessionId]);
+
+  // Helper to update messages for a specific session ID (auto-titling on first user message)
+  const updateSessionMessages = useCallback(
+    (
+      targetId: string,
+      updater: (prevMessages: ChatMessage[], session: ChatSessionRecord) => ChatMessage[],
+      extraMeta?: { pinnedServices?: GoogleServiceId[] }
+    ) => {
+      const nowIso = new Date().toISOString();
+      setSessions((prev) => {
+        const exists = prev.some((s) => s.id === targetId);
+        const list = exists ? prev : [createEmptySessionRecord(targetId), ...prev];
+
+        return list.map((sess) => {
+          if (sess.id !== targetId) return sess;
+          const nextMessages = updater(sess.messages, sess);
+          let nextTitle = sess.title;
+          if (!sess.isCustomTitle && (sess.title === 'New Session' || !sess.title.trim())) {
+            const firstUser = nextMessages.find(
+              (m) => m.role === 'user' && m.content.trim().length > 0
+            );
+            if (firstUser) {
+              nextTitle = generateSessionTitle(firstUser.content);
+            }
+          }
+          return {
+            ...sess,
+            title: nextTitle,
+            messages: nextMessages,
+            updatedAt: nowIso,
+            pinnedServices: extraMeta?.pinnedServices ?? sess.pinnedServices,
+          };
+        });
+      });
+    },
+    []
+  );
+
   const stopStreaming = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
     setIsStreaming(false);
-    setMessages((prev) =>
+    const currentId = activeSessionIdRef.current;
+    updateSessionMessages(currentId, (prev) =>
       prev.map((msg) =>
         msg.isStreaming
           ? {
@@ -60,7 +225,7 @@ export function useManagerChat({
           : msg
       )
     );
-  }, []);
+  }, [updateSessionMessages]);
 
   const resetChat = useCallback(() => {
     if (abortControllerRef.current) {
@@ -68,13 +233,65 @@ export function useManagerChat({
       abortControllerRef.current = null;
     }
     setIsStreaming(false);
-    setMessages([]);
-    setSessionId(createChatSessionId());
+    // Keep non-empty past sessions in Recent Sessions, and switch to a fresh thread
+    const fresh = createEmptySessionRecord();
+    setSessions((prev) => {
+      const nonEmpty = prev.filter((s) => s.messages.length > 0);
+      return [fresh, ...nonEmpty].slice(0, 25);
+    });
+    setActiveSessionId(fresh.id);
+    return fresh.id;
+  }, []);
+
+  const selectSession = useCallback((targetSessionId: string) => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      setIsStreaming(false);
+    }
+    if (sessionsRef.current.some((s) => s.id === targetSessionId)) {
+      setActiveSessionId(targetSessionId);
+      return true;
+    }
+    return false;
+  }, []);
+
+  const renameSession = useCallback((targetSessionId: string, newTitle: string) => {
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === targetSessionId
+          ? { ...s, title: trimmed.slice(0, 60), isCustomTitle: true }
+          : s
+      )
+    );
+  }, []);
+
+  const deleteSession = useCallback((targetSessionId: string) => {
+    if (targetSessionId === activeSessionIdRef.current && abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      setIsStreaming(false);
+    }
+    setSessions((prev) => {
+      const remaining = prev.filter((s) => s.id !== targetSessionId);
+      if (remaining.length === 0) {
+        const fresh = createEmptySessionRecord();
+        setActiveSessionId(fresh.id);
+        return [fresh];
+      }
+      if (targetSessionId === activeSessionIdRef.current) {
+        setActiveSessionId(remaining[0].id);
+      }
+      return remaining;
+    });
   }, []);
 
   const executeTurn = useCallback(
     async (params: {
       promptText: string;
+      displayUserText?: string;
       attachments: ChatImageAttachment[];
       focusedServices: GoogleServiceId[];
       displayBaseMessages: ChatMessage[];
@@ -82,8 +299,11 @@ export function useManagerChat({
       targetSessionId: string;
       resetServerSession?: boolean;
       appendUserMessage: boolean;
+      source: ActivitySource;
+      routineName?: string;
     }): Promise<string | null> => {
       const trimmed = params.promptText.trim();
+      const visibleUserText = (params.displayUserText ?? params.promptText).trim();
       if (!trimmed && params.attachments.length === 0) return null;
 
       if (abortControllerRef.current) {
@@ -103,7 +323,7 @@ export function useManagerChat({
       const userMessage: ChatMessage = {
         id: userMsgId,
         role: 'user',
-        content: trimmed,
+        content: visibleUserText,
         createdAt: nowIso,
         focusedServices: validFocused.length > 0 ? validFocused : undefined,
         attachments: params.attachments.length > 0 ? params.attachments : undefined,
@@ -128,19 +348,41 @@ export function useManagerChat({
         ? [...params.displayBaseMessages, userMessage]
         : params.displayBaseMessages;
 
-      setMessages([...baseMessages, assistantPlaceholder]);
+      updateSessionMessages(
+        params.targetSessionId,
+        () => [...baseMessages, assistantPlaceholder],
+        { pinnedServices: validFocused }
+      );
       setIsStreaming(true);
+
+      // Compute clean session title for Activity Log attribution
+      const existingSess = sessionsRef.current.find((s) => s.id === params.targetSessionId);
+      const effectiveSessionTitle =
+        existingSess && existingSess.title !== 'New Session'
+          ? existingSess.title
+          : params.routineName || generateSessionTitle(visibleUserText);
 
       const historyPayload = params.historyMessages
         .filter((m) => !m.error && m.content.trim().length > 0)
         .map((m) => ({ role: m.role, text: m.content }));
 
+      const compactRoutines = routinesRef.current.slice(0, 12).map((r) => ({
+        name: r.name,
+        triggerPhrase: r.triggerPhrase,
+        serviceIds: r.serviceIds,
+        instructions: r.instructions,
+      }));
+
       onChatActivity?.(
-        highThinkingEnabled ? 'Manager High-Thinking Turn' : 'Manager Fast Turn',
-        trimmed
-          ? trimmed.length > 90
-            ? `${trimmed.slice(0, 87)}...`
-            : trimmed
+        params.routineName
+          ? `Routine: ${params.routineName}`
+          : highThinkingEnabled
+            ? 'Manager High-Thinking Turn'
+            : 'Manager Fast Turn',
+        visibleUserText
+          ? visibleUserText.length > 90
+            ? `${visibleUserText.slice(0, 87)}...`
+            : visibleUserText
           : `Analyzed ${params.attachments.length} attached image${
               params.attachments.length > 1 ? 's' : ''
             }`,
@@ -164,16 +406,16 @@ export function useManagerChat({
             resetSession: params.resetServerSession,
             history: historyPayload,
             accessToken,
+            savedRoutines: compactRoutines,
+            sessionContextSummary: sessionContextRef.current.compactSummary || undefined,
           },
           (event) => {
             if (event.type === 'thinking_start') {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId ? { ...m, isThinking: true } : m
-                )
+              updateSessionMessages(params.targetSessionId, (prev) =>
+                prev.map((m) => (m.id === assistantMsgId ? { ...m, isThinking: true } : m))
               );
             } else if (event.type === 'thought_delta') {
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
@@ -185,7 +427,7 @@ export function useManagerChat({
                 )
               );
             } else if (event.type === 'tool_start') {
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
@@ -200,7 +442,7 @@ export function useManagerChat({
                 )
               );
             } else if (event.type === 'tool_done') {
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
@@ -219,7 +461,7 @@ export function useManagerChat({
                 )
               );
             } else if (event.type === 'action_card') {
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
@@ -235,14 +477,20 @@ export function useManagerChat({
                 status:
                   event.card.status === 'done' || event.card.status === 'found'
                     ? 'completed'
-                    : event.card.status === 'error'
-                      ? 'error'
-                      : 'draft',
+                    : event.card.status === 'pending'
+                      ? 'pending'
+                      : event.card.status === 'error'
+                        ? 'error'
+                        : 'draft',
                 detail: event.card.subtitle || `Prepared ${event.card.serviceId} card`,
                 url: event.card.deepLinkUrl,
+                source: params.source,
+                sessionId: params.targetSessionId,
+                sessionTitle: effectiveSessionTitle,
+                routineName: params.routineName,
               });
             } else if (event.type === 'paused_service') {
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) => {
                   if (m.id !== assistantMsgId) return m;
                   const existing = m.pausedServices ?? [];
@@ -257,12 +505,16 @@ export function useManagerChat({
               );
               onRecordAction?.({
                 serviceId: event.notice.serviceId,
-                actionLabel: `${event.notice.serviceName} Paused`,
+                actionLabel: `${event.notice.serviceName} Skipped (Paused)`,
                 status: 'paused',
                 detail: event.notice.reason,
+                source: params.source,
+                sessionId: params.targetSessionId,
+                sessionTitle: effectiveSessionTitle,
+                routineName: params.routineName,
               });
             } else if (event.type === 'citations') {
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) => {
                   if (m.id !== assistantMsgId) return m;
                   const existing = m.citations ?? [];
@@ -278,7 +530,7 @@ export function useManagerChat({
                 })
               );
             } else if (event.type === 'grounding_notice') {
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? { ...m, groundingNotice: event.message }
@@ -295,7 +547,7 @@ export function useManagerChat({
               }
             } else if (event.type === 'text_delta') {
               accumulatedAssistantText += event.text;
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
@@ -308,7 +560,7 @@ export function useManagerChat({
               );
             } else if (event.type === 'done') {
               receivedDoneOrError = true;
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
@@ -328,7 +580,7 @@ export function useManagerChat({
               );
             } else if (event.type === 'error') {
               receivedDoneOrError = true;
-              setMessages((prev) =>
+              updateSessionMessages(params.targetSessionId, (prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
                     ? {
@@ -349,7 +601,7 @@ export function useManagerChat({
         );
 
         if (!receivedDoneOrError && !controller.signal.aborted) {
-          setMessages((prev) =>
+          updateSessionMessages(params.targetSessionId, (prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
                 ? { ...m, isThinking: false, isStreaming: false }
@@ -359,7 +611,7 @@ export function useManagerChat({
         }
       } catch (err) {
         if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) {
-          setMessages((prev) =>
+          updateSessionMessages(params.targetSessionId, (prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
                 ? { ...m, isThinking: false, isStreaming: false, wasStopped: true }
@@ -371,7 +623,7 @@ export function useManagerChat({
             err instanceof Error && err.message
               ? err.message
               : 'Connection interrupted while streaming response.';
-          setMessages((prev) =>
+          updateSessionMessages(params.targetSessionId, (prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
                 ? {
@@ -400,6 +652,7 @@ export function useManagerChat({
       onChatActivity,
       onRecordAction,
       refreshServiceSummary,
+      updateSessionMessages,
       user?.displayName,
     ]
   );
@@ -408,21 +661,90 @@ export function useManagerChat({
     async (
       promptText: string,
       attachments: ChatImageAttachment[] = [],
-      focusedServices: GoogleServiceId[] = []
+      focusedServices: GoogleServiceId[] = [],
+      options: SendMessageOptions = {}
     ): Promise<string | null> => {
       const current = messagesRef.current;
+      const targetId = activeSessionIdRef.current;
+
+      // Auto-trigger a saved Smart Routine if user typed or dictated its name/trigger phrase
+      if (!options.skipAutoRoutineMatch && attachments.length === 0 && routinesRef.current.length > 0) {
+        const matched = matchRoutineFromUserText(promptText, routinesRef.current);
+        if (matched) {
+          const plan = buildRoutineExecutionPlan(matched, activeServicesList);
+          onRoutineTriggered?.(matched, plan.skippedServices);
+          return executeTurn({
+            promptText: plan.promptText,
+            displayUserText: promptText.trim(),
+            attachments: [],
+            focusedServices: plan.runnableServices,
+            displayBaseMessages: current,
+            historyMessages: current,
+            targetSessionId: targetId,
+            resetServerSession: false,
+            appendUserMessage: true,
+            source: options.source ?? 'routine',
+            routineName: matched.name,
+          });
+        }
+      }
+
       return executeTurn({
         promptText,
+        displayUserText: options.displayUserText,
         attachments,
         focusedServices,
         displayBaseMessages: current,
         historyMessages: current,
-        targetSessionId: sessionId,
+        targetSessionId: targetId,
         resetServerSession: false,
         appendUserMessage: true,
+        source: options.source ?? 'chat',
+        routineName: options.routineName,
       });
     },
-    [executeTurn, sessionId]
+    [activeServicesList, executeTurn, onRoutineTriggered]
+  );
+
+  const runRoutine = useCallback(
+    async (routine: SmartRoutine): Promise<string | null> => {
+      const plan = buildRoutineExecutionPlan(routine, activeServicesList);
+      const current = messagesRef.current;
+      const targetId = activeSessionIdRef.current;
+
+      onRoutineTriggered?.(routine, plan.skippedServices);
+
+      // Log skipped paused services cleanly so Activity Log captures them transparently
+      if (plan.skippedServices.length > 0) {
+        for (const skippedId of plan.skippedServices) {
+          onRecordAction?.({
+            serviceId: skippedId,
+            actionLabel: `${routine.name}: Skipped paused service`,
+            status: 'paused',
+            detail: `Skipped while running "${routine.name}" because the service is paused in Connected Services.`,
+            source: 'routine',
+            sessionId: targetId,
+            sessionTitle: routine.name,
+            routineName: routine.name,
+          });
+        }
+      }
+
+      return executeTurn({
+        promptText: plan.promptText,
+        displayUserText: `Run routine: ${routine.name}`,
+        attachments: [],
+        focusedServices: plan.runnableServices,
+        displayBaseMessages: current,
+        historyMessages: current,
+        targetSessionId: targetId,
+        resetServerSession: false,
+        appendUserMessage: true,
+        source: 'routine',
+        routineName: routine.name,
+      });
+    },
+    [activeServicesList, executeTurn, onRecordAction, onRoutineTriggered]
   );
 
   /**
@@ -430,131 +752,133 @@ export function useManagerChat({
    * Action Cards, paused notices, and citations) directly into the active chat thread
    * so voice-to-text continuity is completely seamless.
    */
-  const syncVoiceTurn = useCallback((update: VoiceTurnSyncUpdate) => {
-    const userId = `voice_usr_${update.turnKey}`;
-    const assistantId = `voice_ast_${update.turnKey}`;
-    const nowIso = new Date().toISOString();
+  const syncVoiceTurn = useCallback(
+    (update: VoiceTurnSyncUpdate) => {
+      const userId = `voice_usr_${update.turnKey}`;
+      const assistantId = `voice_ast_${update.turnKey}`;
+      const nowIso = new Date().toISOString();
+      const targetId = activeSessionIdRef.current;
 
-    setMessages((prev) => {
-      const next = [...prev];
+      updateSessionMessages(targetId, (prev) => {
+        const next = [...prev];
 
-      // 1. Upsert spoken user turn when user transcript is present
-      if (typeof update.userText === 'string' && update.userText.trim().length > 0) {
-        const userIdx = next.findIndex((m) => m.id === userId);
-        if (userIdx >= 0) {
-          next[userIdx] = { ...next[userIdx], content: update.userText };
-        } else {
-          const astIdx = next.findIndex((m) => m.id === assistantId);
-          const newUserMsg: ChatMessage = {
-            id: userId,
-            role: 'user',
-            content: update.userText,
-            createdAt: nowIso,
-          };
-          if (astIdx >= 0) {
-            next.splice(astIdx, 0, newUserMsg);
+        if (typeof update.userText === 'string' && update.userText.trim().length > 0) {
+          const userIdx = next.findIndex((m) => m.id === userId);
+          if (userIdx >= 0) {
+            next[userIdx] = { ...next[userIdx], content: update.userText };
           } else {
-            next.push(newUserMsg);
-          }
-        }
-      }
-
-      // 2. Upsert spoken assistant turn whenever Manager speaks or executes tools
-      const hasAssistantPayload =
-        update.assistantText !== undefined ||
-        update.isStreaming !== undefined ||
-        update.stepStart !== undefined ||
-        update.stepDone !== undefined ||
-        update.actionCard !== undefined ||
-        update.pausedNotice !== undefined ||
-        (update.citations && update.citations.length > 0) ||
-        update.groundingNotice !== undefined;
-
-      if (hasAssistantPayload) {
-        const astIdx = next.findIndex((m) => m.id === assistantId);
-        const existing: ChatMessage =
-          astIdx >= 0
-            ? next[astIdx]
-            : {
-                id: assistantId,
-                role: 'assistant',
-                content: '',
-                createdAt: nowIso,
-                thinkingMode: 'fast',
-                isStreaming: true,
-                orchestrationSteps: [],
-                pausedServices: [],
-                citations: [],
-                actionCards: [],
-              };
-
-        let updatedSteps = existing.orchestrationSteps ?? [];
-        if (update.stepStart) {
-          updatedSteps = [
-            ...updatedSteps.filter((s) => s.id !== update.stepStart!.id),
-            update.stepStart,
-          ];
-        }
-        if (update.stepDone) {
-          updatedSteps = updatedSteps.map((s) =>
-            s.id === update.stepDone!.stepId
-              ? {
-                  ...s,
-                  status: update.stepDone!.status,
-                  detail: update.stepDone!.detail ?? s.detail,
-                }
-              : s
-          );
-        }
-
-        let updatedCards = existing.actionCards ?? [];
-        if (update.actionCard && !updatedCards.some((c) => c.id === update.actionCard!.id)) {
-          updatedCards = [...updatedCards, update.actionCard];
-        }
-
-        let updatedPaused = existing.pausedServices ?? [];
-        if (
-          update.pausedNotice &&
-          !updatedPaused.some((p) => p.serviceId === update.pausedNotice!.serviceId)
-        ) {
-          updatedPaused = [...updatedPaused, update.pausedNotice];
-        }
-
-        let updatedCitations = existing.citations ?? [];
-        if (update.citations && update.citations.length > 0) {
-          const seen = new Set(updatedCitations.map((c) => c.url));
-          const merged = [...updatedCitations];
-          for (const cit of update.citations) {
-            if (!seen.has(cit.url)) {
-              seen.add(cit.url);
-              merged.push(cit);
+            const astIdx = next.findIndex((m) => m.id === assistantId);
+            const newUserMsg: ChatMessage = {
+              id: userId,
+              role: 'user',
+              content: update.userText,
+              createdAt: nowIso,
+            };
+            if (astIdx >= 0) {
+              next.splice(astIdx, 0, newUserMsg);
+            } else {
+              next.push(newUserMsg);
             }
           }
-          updatedCitations = merged;
         }
 
-        const updatedAssistant: ChatMessage = {
-          ...existing,
-          content: update.assistantText !== undefined ? update.assistantText : existing.content,
-          isStreaming:
-            update.isStreaming !== undefined ? update.isStreaming : existing.isStreaming,
-          orchestrationSteps: updatedSteps,
-          actionCards: updatedCards,
-          pausedServices: updatedPaused,
-          citations: updatedCitations,
-          groundingNotice: update.groundingNotice ?? existing.groundingNotice,
-        };
+        const hasAssistantPayload =
+          update.assistantText !== undefined ||
+          update.isStreaming !== undefined ||
+          update.stepStart !== undefined ||
+          update.stepDone !== undefined ||
+          update.actionCard !== undefined ||
+          update.pausedNotice !== undefined ||
+          (update.citations && update.citations.length > 0) ||
+          update.groundingNotice !== undefined;
 
-        if (astIdx >= 0) {
-          next[astIdx] = updatedAssistant;
-        } else {
-          next.push(updatedAssistant);
+        if (hasAssistantPayload) {
+          const astIdx = next.findIndex((m) => m.id === assistantId);
+          const existing: ChatMessage =
+            astIdx >= 0
+              ? next[astIdx]
+              : {
+                  id: assistantId,
+                  role: 'assistant',
+                  content: '',
+                  createdAt: nowIso,
+                  thinkingMode: 'fast',
+                  isStreaming: true,
+                  orchestrationSteps: [],
+                  pausedServices: [],
+                  citations: [],
+                  actionCards: [],
+                };
+
+          let updatedSteps = existing.orchestrationSteps ?? [];
+          if (update.stepStart) {
+            updatedSteps = [
+              ...updatedSteps.filter((s) => s.id !== update.stepStart!.id),
+              update.stepStart,
+            ];
+          }
+          if (update.stepDone) {
+            updatedSteps = updatedSteps.map((s) =>
+              s.id === update.stepDone!.stepId
+                ? {
+                    ...s,
+                    status: update.stepDone!.status,
+                    detail: update.stepDone!.detail ?? s.detail,
+                  }
+                : s
+            );
+          }
+
+          let updatedCards = existing.actionCards ?? [];
+          if (update.actionCard && !updatedCards.some((c) => c.id === update.actionCard!.id)) {
+            updatedCards = [...updatedCards, update.actionCard];
+          }
+
+          let updatedPaused = existing.pausedServices ?? [];
+          if (
+            update.pausedNotice &&
+            !updatedPaused.some((p) => p.serviceId === update.pausedNotice!.serviceId)
+          ) {
+            updatedPaused = [...updatedPaused, update.pausedNotice];
+          }
+
+          let updatedCitations = existing.citations ?? [];
+          if (update.citations && update.citations.length > 0) {
+            const seen = new Set(updatedCitations.map((c) => c.url));
+            const merged = [...updatedCitations];
+            for (const cit of update.citations) {
+              if (!seen.has(cit.url)) {
+                seen.add(cit.url);
+                merged.push(cit);
+              }
+            }
+            updatedCitations = merged;
+          }
+
+          const updatedAssistant: ChatMessage = {
+            ...existing,
+            content: update.assistantText !== undefined ? update.assistantText : existing.content,
+            isStreaming:
+              update.isStreaming !== undefined ? update.isStreaming : existing.isStreaming,
+            orchestrationSteps: updatedSteps,
+            actionCards: updatedCards,
+            pausedServices: updatedPaused,
+            citations: updatedCitations,
+            groundingNotice: update.groundingNotice ?? existing.groundingNotice,
+          };
+
+          if (astIdx >= 0) {
+            next[astIdx] = updatedAssistant;
+          } else {
+            next.push(updatedAssistant);
+          }
         }
-      }
 
-      return next;
-    });
-  }, []);
+        return next;
+      });
+    },
+    [updateSessionMessages]
+  );
 
   const regenerateMessage = useCallback(
     async (assistantMessageId: string) => {
@@ -571,31 +895,38 @@ export function useManagerChat({
       const userTurn = current[userIndex];
       const historyBeforeUser = current.slice(0, userIndex);
       const messagesUpToUser = current.slice(0, userIndex + 1);
-      const freshSessionId = createChatSessionId();
-      setSessionId(freshSessionId);
+      const currentSessId = activeSessionIdRef.current;
 
       await executeTurn({
         promptText: userTurn.content,
-        attachments: userTurn.attachments ?? [],
+        attachments: (userTurn.attachments ?? []).filter((a) => Boolean(a.base64Data)),
         focusedServices: userTurn.focusedServices ?? [],
         displayBaseMessages: messagesUpToUser,
         historyMessages: historyBeforeUser,
-        targetSessionId: freshSessionId,
+        targetSessionId: currentSessId,
         resetServerSession: true,
         appendUserMessage: false,
+        source: 'chat',
       });
     },
     [executeTurn]
   );
 
   return {
-    sessionId,
+    sessionId: activeSessionId,
+    activeSession,
+    sessions,
     messages,
     isStreaming,
+    sessionContextSnapshot,
     sendMessage,
+    runRoutine,
     syncVoiceTurn,
     stopStreaming,
     regenerateMessage,
     resetChat,
+    selectSession,
+    renameSession,
+    deleteSession,
   };
 }

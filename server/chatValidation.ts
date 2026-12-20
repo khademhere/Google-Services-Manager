@@ -24,6 +24,13 @@ export interface ValidatedHistoryTurn {
   text: string;
 }
 
+export interface ValidatedSavedRoutine {
+  name: string;
+  triggerPhrase: string;
+  serviceIds: GoogleServiceId[];
+  instructions: string;
+}
+
 export interface ValidatedChatRequest {
   sessionId: string;
   message: string;
@@ -35,6 +42,8 @@ export interface ValidatedChatRequest {
   highThinking: boolean;
   resetSession: boolean;
   history: ValidatedHistoryTurn[];
+  savedRoutines: ValidatedSavedRoutine[];
+  sessionContextSummary?: string;
 }
 
 export type ValidationResult =
@@ -156,6 +165,33 @@ export function validateChatRequest(body: unknown): ValidationResult {
     }
   }
 
+  const savedRoutines: ValidatedSavedRoutine[] = [];
+  if (Array.isArray(raw.savedRoutines)) {
+    for (const item of raw.savedRoutines.slice(0, 15)) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 80) : '';
+      const triggerPhrase =
+        typeof obj.triggerPhrase === 'string' ? obj.triggerPhrase.trim().slice(0, 80) : '';
+      const instructions =
+        typeof obj.instructions === 'string' ? obj.instructions.trim().slice(0, 800) : '';
+      const serviceIds = sanitizeServiceIdList(obj.serviceIds);
+      if (name && instructions) {
+        savedRoutines.push({
+          name,
+          triggerPhrase: triggerPhrase || name,
+          serviceIds,
+          instructions,
+        });
+      }
+    }
+  }
+
+  const sessionContextSummary =
+    typeof raw.sessionContextSummary === 'string' && raw.sessionContextSummary.trim()
+      ? raw.sessionContextSummary.trim().slice(0, 800)
+      : undefined;
+
   return {
     ok: true,
     value: {
@@ -169,6 +205,8 @@ export function validateChatRequest(body: unknown): ValidationResult {
       highThinking,
       resetSession,
       history,
+      savedRoutines,
+      sessionContextSummary,
     },
   };
 }

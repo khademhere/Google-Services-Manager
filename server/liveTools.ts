@@ -1,6 +1,10 @@
 import { Behavior, Type, type FunctionDeclaration, type Schema } from '@google/genai';
 import type { GoogleServiceId } from '../src/types/workspace';
-import { SERVER_SERVICE_CATALOG, VALID_SERVICE_IDS } from './managerPrompt';
+import {
+  SERVER_SERVICE_CATALOG,
+  VALID_SERVICE_IDS,
+  type PromptSavedRoutine,
+} from './managerPrompt';
 import {
   buildOrchestrationTools,
   isQuotaRateLimitError,
@@ -129,6 +133,8 @@ export interface LiveSystemInstructionOptions {
   userDisplayName?: string;
   currentDateIso?: string;
   recentHistory?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  savedRoutines?: PromptSavedRoutine[];
+  sessionContextSummary?: string;
 }
 
 /**
@@ -177,6 +183,26 @@ export function buildLiveManagerSystemInstruction(options: LiveSystemInstruction
     '- Use `search_google_maps` for places, venues, restaurants, ratings, addresses, or directions when Google Maps is active.',
     '- Use `search_web_info` for real-time web facts, news, or live lookups.',
   ];
+
+  if (options.savedRoutines && options.savedRoutines.length > 0) {
+    lines.push(
+      '',
+      'SAVED SMART ROUTINES (if the user speaks a routine name or trigger phrase, execute its workflow across active services and cleanly skip paused ones):',
+      ...options.savedRoutines.slice(0, 12).map(
+        (r) =>
+          `- ${r.name} (trigger: "${r.triggerPhrase}"; services: ${
+            r.serviceIds.join(', ') || 'auto'
+          }): ${r.instructions.slice(0, 220)}`
+      )
+    );
+  }
+
+  if (options.sessionContextSummary?.trim()) {
+    lines.push(
+      '',
+      `ACTIVE SESSION CONTEXT: ${options.sessionContextSummary.trim().slice(0, 600)}`
+    );
+  }
 
   if (historySnippet) {
     lines.push(

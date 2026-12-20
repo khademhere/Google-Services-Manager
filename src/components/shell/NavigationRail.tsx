@@ -1,14 +1,19 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  Check,
   Grid2x2,
+  MessageSquare,
+  Pencil,
   Plus,
   Repeat,
   Settings,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { NAVIGATION_VIEWS } from '../../data/googleServices';
+import type { ChatSessionRecord } from '../../types/chat';
 import { WorkspaceViewId } from '../../types/workspace';
 import { GeminiSparkleIcon } from '../icons/GoogleServiceIcons';
 
@@ -18,8 +23,13 @@ interface NavigationRailProps {
   isMobileOpen: boolean;
   connectedCount: number;
   totalCount: number;
+  sessions: ChatSessionRecord[];
+  activeSessionId: string;
   onNavigate: (view: WorkspaceViewId) => void;
   onNewSession: () => void;
+  onSelectSession: (sessionId: string) => void;
+  onRenameSession: (sessionId: string, nextTitle: string) => void;
+  onDeleteSession: (sessionId: string) => void;
   onOpenSettings: () => void;
   onCloseMobile: () => void;
 }
@@ -37,11 +47,19 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   isMobileOpen,
   connectedCount,
   totalCount,
+  sessions,
+  activeSessionId,
   onNavigate,
   onNewSession,
+  onSelectSession,
+  onRenameSession,
+  onDeleteSession,
   onOpenSettings,
   onCloseMobile,
 }) => {
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
+
   // Close mobile drawer on Escape
   useEffect(() => {
     if (!isMobileOpen) return;
@@ -54,9 +72,33 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
     return () => document.removeEventListener('keydown', handleKey);
   }, [isMobileOpen, onCloseMobile]);
 
+  const startEditingSession = (session: ChatSessionRecord) => {
+    setEditingSessionId(session.id);
+    setEditingTitle(session.title);
+  };
+
+  const commitSessionRename = (sessionId: string) => {
+    const trimmed = editingTitle.trim();
+    if (trimmed) {
+      onRenameSession(sessionId, trimmed);
+    }
+    setEditingSessionId(null);
+    setEditingTitle('');
+  };
+
+  const cancelSessionRename = () => {
+    setEditingSessionId(null);
+    setEditingTitle('');
+  };
+
+  // Show saved sessions with messages, plus active session when multiple exist
+  const visibleSessions = sessions.filter(
+    (sess) => sess.messages.length > 0 || (sessions.length > 1 && sess.id === activeSessionId)
+  );
+
   const renderRailContents = (collapsed: boolean, mobile: boolean) => (
-    <div className="flex h-full flex-col justify-between px-3 py-4">
-      <div>
+    <div className="flex h-full flex-col px-3 py-4">
+      <div className="shrink-0">
         {/* Mobile Drawer Header */}
         {mobile && (
           <div className="mb-4 flex items-center justify-between px-1">
@@ -136,8 +178,136 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
         </nav>
       </div>
 
+      {/* Recent Sessions Section (Expanded Rail Only — Gracefully Hidden When Collapsed) */}
+      {!collapsed ? (
+        <section
+          aria-label="Recent sessions"
+          className="mt-4 flex min-h-0 flex-1 flex-col border-t border-[var(--border-hairline)] pt-3"
+        >
+          <div className="mb-1.5 flex items-center justify-between px-2">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Recent Sessions
+            </h2>
+            {visibleSessions.length > 0 && (
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                {visibleSessions.length}
+              </span>
+            )}
+          </div>
+
+          {visibleSessions.length === 0 ? (
+            <p className="px-2 py-2 text-xs leading-relaxed text-[var(--text-muted)]">
+              Your Manager conversations are saved here automatically.
+            </p>
+          ) : (
+            <div className="workspace-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+              {visibleSessions.map((session) => {
+                const isSelected = session.id === activeSessionId && activeView === 'home';
+                const isEditing = editingSessionId === session.id;
+
+                if (isEditing) {
+                  return (
+                    <form
+                      key={session.id}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        commitSessionRename(session.id);
+                      }}
+                      className="flex items-center gap-1 rounded-2xl bg-[var(--surface-elevated)] px-2 py-1 ring-1 ring-[var(--google-blue)]"
+                    >
+                      <input
+                        type="text"
+                        value={editingTitle}
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') cancelSessionRename();
+                        }}
+                        aria-label="Rename session title"
+                        autoFocus
+                        maxLength={60}
+                        className="min-w-0 flex-1 bg-transparent px-1 text-xs font-medium text-[var(--text-primary)] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        aria-label="Save session title"
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--google-blue)] hover:bg-[var(--surface-hover)]"
+                      >
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelSessionRename}
+                        aria-label="Cancel rename"
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </form>
+                  );
+                }
+
+                return (
+                  <div
+                    key={session.id}
+                    className={`group flex items-center gap-1 rounded-2xl pr-1 transition-colors ${
+                      isSelected
+                        ? 'bg-[var(--surface-tonal)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectSession(session.id);
+                        if (mobile) onCloseMobile();
+                      }}
+                      aria-current={isSelected ? 'true' : undefined}
+                      title={session.title}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl py-2 pl-3 pr-1 text-left text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
+                    >
+                      <MessageSquare
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isSelected
+                            ? 'text-[var(--google-blue-strong)] dark:text-[var(--google-blue)]'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{session.title}</span>
+                    </button>
+
+                    <div className="flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => startEditingSession(session)}
+                        aria-label={`Rename session ${session.title}`}
+                        title="Rename session"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--text-primary)] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
+                      >
+                        <Pencil className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSession(session.id)}
+                        aria-label={`Delete session ${session.title}`}
+                        title="Delete session"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-red-500/10 hover:text-[var(--google-red)] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--google-blue)]"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : (
+        <div className="flex-1" />
+      )}
+
       {/* Bottom Utility Area: Connected Services Counter + Settings */}
-      <div className="space-y-1.5 border-t border-[var(--border-hairline)] pt-3">
+      <div className="mt-3 shrink-0 space-y-1.5 border-t border-[var(--border-hairline)] pt-3">
         <button
           type="button"
           onClick={() => onNavigate('services')}
@@ -227,7 +397,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
             isMobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full shadow-none invisible'
           }`}
         >
-          {renderRailContents(false, true)}
+          {isMobileOpen ? renderRailContents(false, true) : null}
         </aside>
       </div>
     </>
